@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiến độ E-House</title>
+<meta name="description" content="Dashboard tiến độ E-House – CGF Topside">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232a78d6'/%3E%3Cpath d='M3 12h10M4 12V7l4-3 4 3v5' stroke='white' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<main id="app" class="app"><div class="loading">Đang tải số liệu…</div></main>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="assets/js/render.js"></script>
+<script>
+(function () {
+  var app = document.getElementById('app');
+  var t = Date.now();
+  function getJson(url, optional) {
+    return fetch(url + '?t=' + t, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) { if (optional) return []; throw new Error('Không tải được ' + url + ' (mã ' + r.status + ')'); }
+      return r.json();
+    }).catch(function (e) { if (optional) return []; throw e; });
+  }
+  Promise.all([getJson('data/data.json'), getJson('data/history.json', true)])
+    .then(function (res) { EHouseRender.render(app, res[0], res[1]); })
+    .catch(function (e) {
+      app.innerHTML = '<div class="load-error">Không tải được số liệu. Vui lòng tải lại trang sau ít phút.<br><small>' +
+        String(e && e.message || e).replace(/</g, '&lt;') + '</small></div>';
+    });
+})();
+</script>
+</body>
+</html>

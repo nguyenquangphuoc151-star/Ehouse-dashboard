@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Cập nhật số liệu E-House</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23161615'/%3E%3Cpath d='M8 3v7M5 7l3 3 3-3M3 13h10' stroke='white' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<main class="app adm">
+  <header class="hdr">
+    <div class="eyebrow">Trang cập nhật số liệu – chỉ người cập nhật dùng</div>
+    <h1>Đăng số liệu E-House Dashboard</h1>
+    <div class="meta"><span>Chọn file Excel → kiểm tra → xem trước → bấm <b>Đăng lên</b>. Khoảng 1–2 phút sau trang dashboard có số mới.</span></div>
+  </header>
+
+  <section class="sec" aria-labelledby="adm-h1">
+    <div class="sec-head"><h2 id="adm-h1">1. Kết nối GitHub</h2><span class="sub" id="adm-conn-state"></span></div>
+    <div class="card">
+      <div class="adm-form">
+        <label>Owner (tên tài khoản GitHub)<input id="adm-owner" type="text" autocomplete="off" spellcheck="false" placeholder="vd: quangphuoc"></label>
+        <label>Repo (tên kho code)<input id="adm-repo" type="text" autocomplete="off" spellcheck="false" placeholder="vd: ehouse-dashboard"></label>
+        <label>Branch<input id="adm-branch" type="text" autocomplete="off" spellcheck="false" placeholder="main"></label>
+        <label class="wide">Token (Fine-grained, quyền Contents: Read and write)<input id="adm-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
+      </div>
+      <div class="adm-actions">
+        <button type="button" class="btn primary" id="adm-save">Lưu &amp; kiểm tra kết nối</button>
+        <button type="button" class="btn" id="adm-clear">Xoá token khỏi máy này</button>
+      </div>
+      <div id="adm-conn-msg" class="adm-msg" role="status" aria-live="polite"></div>
+      <details class="adm-help">
+        <summary>Cách tạo token (làm 1 lần, hết hạn thì làm lại)</summary>
+        <ol>
+          <li>Đăng nhập GitHub → bấm ảnh đại diện (góc trên phải) → <b>Settings</b>.</li>
+          <li>Kéo xuống cuối menu trái → <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Fine-grained tokens</b> → <b>Generate new token</b>.</li>
+          <li><b>Token name</b>: <code>ehouse-dashboard</code>. <b>Expiration</b>: chọn 90 ngày (hoặc ngày cụ thể).</li>
+          <li><b>Repository access</b>: chọn <b>Only select repositories</b> → chọn đúng repo dashboard.</li>
+          <li><b>Permissions</b> → <b>Repository permissions</b> → <b>Contents</b>: chọn <b>Read and write</b>. Các quyền khác để nguyên.</li>
+          <li>Bấm <b>Generate token</b> → bấm nút copy → dán vào ô Token ở trên → bấm <b>Lưu &amp; kiểm tra kết nối</b>.</li>
+        </ol>
+        <p>Token chỉ lưu trong trình duyệt của máy này (không nằm trong code, không đưa lên GitHub). Dùng máy lạ thì bấm <b>Xoá token</b> sau khi đăng.</p>
+      </details>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="adm-h2">
+    <div class="sec-head"><h2 id="adm-h2">2. Chọn file Excel</h2></div>
+    <div class="card">
+      <label class="adm-drop" id="adm-drop">
+        <input type="file" id="adm-file" accept=".xlsx,.xlsm">
+        <span class="adm-drop-main"><b>Chọn file Excel</b> hoặc kéo thả file vào đây</span>
+        <small>File control có sheet Mini Schedule, Plan_TH, Cai_Dat. Nhớ <b>lưu bằng Excel (Ctrl+S)</b> rồi mới chọn.</small>
+      </label>
+      <div id="adm-file-msg" class="adm-msg" role="status" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="sec" id="adm-sec-check" aria-labelledby="adm-h3" hidden>
+    <div class="sec-head"><h2 id="adm-h3">3. Kiểm tra trước khi đăng</h2><span class="sub" id="adm-file-name"></span></div>
+    <div id="adm-checks" class="adm-checks"></div>
+  </section>
+
+  <section class="sec" id="adm-sec-pub" aria-labelledby="adm-h4" hidden>
+    <div class="sec-head"><h2 id="adm-h4">4. Đăng lên</h2></div>
+    <div class="card">
+      <div id="adm-pub-sum" class="adm-pub-sum"></div>
+      <div class="adm-actions"><button type="button" class="btn primary big" id="adm-publish">Đăng lên</button></div>
+      <div id="adm-pub-msg" class="adm-msg" role="status" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="sec" id="adm-sec-prev" aria-labelledby="adm-h5" hidden>
+    <div class="sec-head"><h2 id="adm-h5">5. Xem trước</h2><span class="sub">Giống hệt trang dashboard sau khi đăng</span></div>
+    <div class="adm-preview"><div id="adm-preview"></div></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="assets/js/parse-excel.js"></script>
+<script src="assets/js/render.js"></script>
+<script src="assets/js/admin.js"></script>
+</body>
+</html>
