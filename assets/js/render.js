@@ -170,7 +170,8 @@
     });
   }
   function msChip(it) {
-    if (it.state === 'done') return '<span class="mx-chip ok">✓ ' + (it.ms.type === 'start' ? 'ĐÃ BẮT ĐẦU' : 'XONG') + '</span>';
+    // Activity XONG → DONE; mốc Bắt đầu đã khởi công (HT > 0) nhưng activity chưa xong → ĐÃ BẮT ĐẦU
+    if (it.state === 'done') return '<span class="mx-chip ok">✓ ' + (it.a && it.a.status === 'XONG' ? 'DONE' : 'ĐÃ BẮT ĐẦU') + '</span>';
     if (it.diff < 0) return '<span class="mx-chip bad">Trễ ' + (-it.diff) + ' ngày</span>';
     if (it.diff === 0) return '<span class="mx-chip bad">Hôm nay</span>';
     return '<span class="mx-chip' + (it.state === 'alert' ? ' warn' : '') + '">Còn ' + it.diff + ' ngày</span>';
