@@ -1,1 +1,28 @@
-[]
+[
+  {
+    "cutoff": "2026-11-27",
+    "publishedAt": "2026-11-27T10:05:35.050Z",
+    "pct": 0.12823852945433492,
+    "plan": 0.1276595744680851,
+    "areas": [
+      {
+        "name": "Level 1 - Electrical Room",
+        "short": "Electrical Room",
+        "pct": 0.4018140589569161,
+        "plan": 0.4
+      },
+      {
+        "name": "Level 2 - Instrument Room",
+        "short": "Instrument Room",
+        "pct": 0,
+        "plan": 0
+      },
+      {
+        "name": "Level 2 - Battery Room & Airlock",
+        "short": "Battery Room & Airlock",
+        "pct": 0,
+        "plan": 0
+      }
+    ]
+  }
+]
