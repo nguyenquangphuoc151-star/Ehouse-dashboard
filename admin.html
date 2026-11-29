@@ -16,7 +16,7 @@
   <header class="hdr">
     <div class="eyebrow">Trang cập nhật số liệu – chỉ người cập nhật dùng</div>
     <h1>Đăng số liệu E-House Dashboard</h1>
-    <div class="meta"><span>Chọn file Excel → kiểm tra → xem trước → bấm <b>Đăng lên</b>. Khoảng 1–2 phút sau trang dashboard có số mới.</span></div>
+    <div class="meta"><span>Chọn file Excel (và/hoặc thư mục ảnh Clear hot work) → kiểm tra → xem trước → bấm <b>Đăng lên</b>. Khoảng 1–2 phút sau trang dashboard có số mới.</span></div>
   </header>
 
   <section class="sec" aria-labelledby="adm-h1">
@@ -30,6 +30,8 @@
       </div>
       <div class="adm-actions">
         <button type="button" class="btn primary" id="adm-save">Lưu &amp; kiểm tra kết nối</button>
+        <button type="button" class="btn" id="adm-show" aria-pressed="false">Hiện token</button>
+        <button type="button" class="btn" id="adm-copy">Copy token</button>
         <button type="button" class="btn" id="adm-clear">Xoá token khỏi máy này</button>
       </div>
       <div id="adm-conn-msg" class="adm-msg" role="status" aria-live="polite"></div>
@@ -60,13 +62,33 @@
     </div>
   </section>
 
+  <section class="sec" aria-labelledby="adm-h-img">
+    <div class="sec-head"><h2 id="adm-h-img">3. Ảnh Clear hot work <small class="muted">(không bắt buộc)</small></h2>
+      <span class="sub">Đăng cùng Excel, hoặc đăng riêng ảnh không cần chọn Excel</span></div>
+    <div class="card">
+      <label class="adm-drop" id="adm-img-drop">
+        <input type="file" id="adm-img-dir" webkitdirectory directory multiple>
+        <span class="adm-drop-main"><b>Chọn thư mục ảnh</b> (thư mục <code>Hinh anh</code>)</span>
+        <small>Mỗi phòng 1 thư mục con (vd <code>Electrical Room</code>). Tên file = STT task con: <code>7.2.jpg</code> là ảnh chính, ảnh thêm <code>7.2_2.jpg</code>, <code>7.2_3.jpg</code>… (.jpg/.jpeg/.png)</small>
+      </label>
+      <div id="adm-img-msg" class="adm-msg" role="status" aria-live="polite"></div>
+      <div id="adm-img-res" hidden>
+        <div id="adm-img-table"></div>
+        <label class="adm-img-rm" id="adm-img-rm-wrap" hidden><input type="checkbox" id="adm-img-rm"> <span id="adm-img-rm-txt"></span></label>
+        <div class="adm-actions"><button type="button" class="btn primary" id="adm-img-publish">Đăng ảnh</button></div>
+        <progress id="adm-img-prog" class="adm-prog" max="1" value="0" hidden></progress>
+        <div id="adm-img-pub-msg" class="adm-msg" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
   <section class="sec" id="adm-sec-check" aria-labelledby="adm-h3" hidden>
-    <div class="sec-head"><h2 id="adm-h3">3. Kiểm tra trước khi đăng</h2><span class="sub" id="adm-file-name"></span></div>
+    <div class="sec-head"><h2 id="adm-h3">4. Kiểm tra trước khi đăng</h2><span class="sub" id="adm-file-name"></span></div>
     <div id="adm-checks" class="adm-checks"></div>
   </section>
 
   <section class="sec" id="adm-sec-pub" aria-labelledby="adm-h4" hidden>
-    <div class="sec-head"><h2 id="adm-h4">4. Đăng lên</h2></div>
+    <div class="sec-head"><h2 id="adm-h4">5. Đăng lên</h2></div>
     <div class="card">
       <div id="adm-pub-sum" class="adm-pub-sum"></div>
       <div class="adm-actions"><button type="button" class="btn primary big" id="adm-publish">Đăng lên</button></div>
@@ -75,7 +97,7 @@
   </section>
 
   <section class="sec" id="adm-sec-prev" aria-labelledby="adm-h5" hidden>
-    <div class="sec-head"><h2 id="adm-h5">5. Xem trước</h2><span class="sub">Giống hệt trang dashboard sau khi đăng</span></div>
+    <div class="sec-head"><h2 id="adm-h5">6. Xem trước</h2><span class="sub">Giống hệt trang dashboard sau khi đăng</span></div>
     <div class="adm-preview"><div id="adm-preview"></div></div>
   </section>
 </main>
