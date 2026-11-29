@@ -105,6 +105,7 @@
     items.push(['khu', 'Khu vực'], ['scurve', 'S-curve'], ['disc', 'Bộ môn'], ['chuy', 'Cần chú ý']);
     if ((d.issues || []).length) items.push(['vande', 'Vấn đề']);
     items.push(['bang', 'Chi tiết'], ['gantt', 'Gantt']);
+    if (chwRooms(d).length) items.push(['chw', 'Clear Hot Work']);
     return '<nav class="nav" aria-label="Mục lục">' + items.map(function (i) { return '<a href="#' + i[0] + '">' + i[1] + '</a>'; }).join('') + '</nav>';
   }
 
@@ -782,6 +783,311 @@
     });
   }
 
+  // ---------- 11. Clear Hot Work (task con theo phòng + ảnh 3D) ----------
+  // Ảnh: images = { "<mã phòng>": { "<STT>": [ { path, w, h, bytes, src, url? } ] } } (data/images.json).
+  // Mã phòng = chwSlug(areas[].short). "url" chỉ có ở bản xem trước trong admin (ảnh trên máy, chưa đăng).
+  var CHW_DISC = { STR: 1, HVAC: 1, MEC: 1, PIP: 1, ELE: 1 };
+  var CHW_ORD = { 'CHẬM': 0, 'CHẬM NHẸ': 1, 'ĐÚNG KH': 2, 'CHƯA ĐẾN': 3, 'XONG': 4 };
+  var chwFailed = {};   // ảnh tải lỗi (theo địa chỉ) → coi như chưa có ảnh
+  function chwNorm(s) { return String(s || '').toLowerCase().replace(/[\s&]+/g, ''); }
+  function chwSlug(s) {
+    return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'phong';
+  }
+  /** Chuỗi ngắn từ "chữ ký" file gốc – gắn vào ?v= để điện thoại không giữ ảnh cũ. */
+  function chwHash(s) {
+    var h = 5381; s = String(s || '');
+    for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+  function isChwName(name) { return chwNorm(name).indexOf('clearhotwork') >= 0; }
+  function sttParts(s) { return String(s).split('.').map(function (x) { var n = parseFloat(x); return isNaN(n) ? 0 : n; }); }
+  function bySTT(a, b) {
+    var x = sttParts(a.stt), y = sttParts(b.stt);
+    for (var i = 0; i < Math.max(x.length, y.length); i++) { var d = (x[i] || 0) - (y[i] || 0); if (d) return d; }
+    return String(a.stt).localeCompare(String(b.stt));
+  }
+  /** Các phòng có activity cấp 1 Clear hotwork (theo thứ tự khu vực), kèm task con. */
+  function chwRooms(d) {
+    var acts = (d.activities || []).filter(function (a) { return isChwName(a.name); });
+    var areas = (d.areas || []).slice();
+    acts.forEach(function (a) { if (!areas.some(function (x) { return x.name === a.area; })) areas.push({ name: a.area, short: a.area }); });
+    var out = [];
+    areas.forEach(function (ar) {
+      acts.filter(function (a) { return a.area === ar.name; }).forEach(function (a) {
+        out.push({ area: ar.name, short: ar.short || ar.name, code: chwSlug(ar.short || ar.name), act: a,
+          tasks: (a.children || []).map(function (c) {
+            var noQty = !c.status || (c.method === "Q'ty" && (c.qtyTotal === null || c.qtyTotal === undefined));
+            return { c: c, stt: String(c.stt), name: c.name, disc: c.disc || '—', pct: c.pct, status: c.status,
+              cls: noQty ? 'st-NONE' : stInfo(c.status).cls, stTxt: noQty ? "CHƯA CÓ Q'TY" : c.status };
+          }) });
+      });
+    });
+    return out;
+  }
+  function chwDiscCls(dc) { var k = String(dc).toUpperCase(); return 'chw-d-' + (CHW_DISC[k] ? k : 'X'); }
+  function chwDiscTag(dc) { return '<span class="chw-disc ' + chwDiscCls(dc) + '">' + esc(dc) + '</span>'; }
+  function chwQty(c) {
+    if (c.qtyTotal === null || c.qtyTotal === undefined) return "Chưa có Q'ty";
+    return fmtNum(c.qtyDone || 0) + '/' + fmtNum(c.qtyTotal) + (c.unit ? ' ' + c.unit : '');
+  }
+  function chwImgUrl(im) { return im.url || (im.path + (im.src ? '?v=' + chwHash(im.src) : '')); }
+  function renderChw(d) {
+    if (!chwRooms(d).length) return '';
+    var legend = ['XONG', 'ĐÚNG KH', 'CHẬM NHẸ', 'CHẬM', 'CHƯA ĐẾN'].map(function (s) {
+      return '<span><i style="background:' + stInfo(s).color + '"></i>' + s + '</span>';
+    }).join('') + '<span><i style="background:#cfcdc5"></i>Chưa có Q\'ty</span>';
+    var tools = '<div class="chw-tools card" aria-label="Lọc và sắp xếp">' +
+      '<div class="chw-trow" role="group" aria-label="Lọc theo Disc"><span class="chw-lbl">Disc</span><span class="chw-discs"></span></div>' +
+      '<div class="chw-trow"><span class="chw-lbl">Sắp xếp</span>' +
+      '<select class="chw-sort" aria-label="Sắp xếp task"><option value="stt">Theo STT</option>' +
+      '<option value="st">Theo trạng thái (chậm trước)</option><option value="pct">Theo % hoàn thành (thấp trước)</option></select>' +
+      '<label class="chw-sw"><input type="checkbox" class="chw-grp"> Nhóm theo Disc</label></div>' +
+      '<div class="chw-legend">' + legend + '</div></div>';
+    return section('chw', 'Clear Hot Work E-House', 'Task con Clear hot work theo phòng · ảnh model 3D', tools + '<div class="chw-rooms"></div>');
+  }
+  function initChw(d, images) {
+    var sec = document.getElementById('chw');
+    if (!sec) return;
+    images = images && typeof images === 'object' ? images : {};
+    var rooms = chwRooms(d);
+    var stt = { disc: 'ALL', sort: 'stt', group: false, sel: {}, idx: {}, open: {} };
+    rooms.forEach(function (r) { stt.open[r.code] = true; });
+    function imgsOf(r, t) {
+      var list = ((images[r.code] || {})[t.stt]) || [];
+      return list.filter(function (im) { return im && (im.url || im.path) && !chwFailed[chwImgUrl(im)]; });
+    }
+    var all = [];
+    rooms.forEach(function (r) { all = all.concat(r.tasks); });
+    var discs = [];
+    all.forEach(function (t) { if (discs.indexOf(t.disc) < 0) discs.push(t.disc); });
+    discs.sort();
+    var discBox = sec.querySelector('.chw-discs');
+    discBox.innerHTML = ['ALL'].concat(discs).map(function (dc) {
+      var n = dc === 'ALL' ? all.length : all.filter(function (t) { return t.disc === dc; }).length;
+      return '<button type="button" class="chw-dchip ' + (dc === 'ALL' ? 'chw-d-ALL' : chwDiscCls(dc)) + '" data-d="' + esc(dc) + '" aria-pressed="' + (dc === 'ALL') + '">' +
+        (dc === 'ALL' ? 'Tất cả' : esc(dc)) + '<small>' + n + '</small></button>';
+    }).join('');
+
+    function cmp(a, b) {
+      if (stt.sort === 'st') return ((a.status in CHW_ORD ? CHW_ORD[a.status] : 9) - (b.status in CHW_ORD ? CHW_ORD[b.status] : 9)) || bySTT(a, b);
+      if (stt.sort === 'pct') {
+        var x = a.pct === null || a.pct === undefined ? -1 : a.pct, y = b.pct === null || b.pct === undefined ? -1 : b.pct;
+        return (x - y) || bySTT(a, b);
+      }
+      return bySTT(a, b);
+    }
+    function view(r) {
+      var ts = r.tasks.filter(function (t) { return stt.disc === 'ALL' || t.disc === stt.disc; }).slice().sort(cmp);
+      if (stt.group) ts.sort(function (a, b) { return String(a.disc).localeCompare(String(b.disc)) || cmp(a, b); });
+      return ts;
+    }
+    function avg(ts) { return ts.length ? ts.reduce(function (s, t) { return s + (t.pct || 0); }, 0) / ts.length : 0; }
+    function current(r, ts) {
+      var s = ts.filter(function (t) { return t.stt === stt.sel[r.code]; })[0];
+      return s || ts.filter(function (t) { return imgsOf(r, t).length; })[0] || ts[0];
+    }
+    function head(r, ts) {
+      var done = ts.filter(function (t) { return t.status === 'XONG'; }).length;
+      var p = stt.disc === 'ALL' ? r.act.pct : avg(ts);
+      var scope = stt.disc === 'ALL' ? '' : ' · Disc ' + esc(stt.disc);
+      return '<summary><div class="chw-rt"><h3>' + esc(r.short) + '</h3><div class="chw-sub">' +
+        (r.tasks.length ? done + '/' + ts.length + ' task xong' : 'Chưa có task con') + ' · <span class="chw-caret"></span></div></div>' +
+        '<div class="chw-big"><span class="chw-bl">Khối lượng hoàn thành tổng' + scope + ':</span><span class="chw-bn">' + fmtPct(p) + '</span></div>' +
+        '<div class="chw-rbar"><b style="width:' + (Math.max(0, Math.min(1, p || 0)) * 100).toFixed(1) + '%"></b></div></summary>';
+    }
+    function item(r, t, s) {
+      var n = imgsOf(r, t).length;
+      return '<button type="button" class="chw-task ' + t.cls + (t === s ? ' sel' : '') + '" data-room="' + esc(r.code) + '" data-stt="' + esc(t.stt) + '"' +
+        (t === s ? ' aria-current="true"' : '') + '><span class="chw-stt">' + esc(t.stt) + '</span>' +
+        '<span><span class="chw-tn">' + esc(t.name) + '</span><span class="chw-tg">' + chwDiscTag(t.disc) +
+        '<span class="chw-chip ' + t.cls + '">' + esc(t.stTxt) + '</span>' + (n ? '<span class="chw-cam" title="' + n + ' ảnh">📷 ' + n + '</span>' : '') + '</span></span>' +
+        '<span class="chw-pct">' + fmtPct(t.pct) + '</span></button>';
+    }
+    function list(r, ts, s) {
+      if (!stt.group) return ts.map(function (t) { return item(r, t, s); }).join('');
+      var out = '', cur = null;
+      ts.forEach(function (t) {
+        if (t.disc !== cur) {
+          cur = t.disc;
+          var g = ts.filter(function (x) { return x.disc === cur; });
+          out += '<div class="chw-gh ' + chwDiscCls(cur) + '"><span>' + chwDiscTag(cur) + ' ' + g.length + ' task</span><span class="chw-gp">' + fmtPct(avg(g)) + '</span></div>';
+        }
+        out += item(r, t, s);
+      });
+      return out;
+    }
+    var ZOOM = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M10.5 7.5v6M7.5 10.5h6"/></svg>';
+    function stage(r, s) {
+      var ims = imgsOf(r, s), n = ims.length;
+      if (!n) return '<div class="chw-stage"><div class="chw-ph">Chưa có ảnh cho task ' + esc(s.stt) + '</div></div>';
+      var i = Math.min(stt.idx[r.code + '|' + s.stt] || 0, n - 1);
+      var h = '<div class="chw-stage" data-room="' + esc(r.code) + '" data-stt="' + esc(s.stt) + '">' +
+        '<img class="chw-main" src="' + esc(chwImgUrl(ims[i])) + '" alt="Ảnh 3D task ' + esc(s.stt) + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : '') + '" loading="lazy" decoding="async">' +
+        '<button type="button" class="chw-zoom" data-act="zoom" aria-label="Phóng to ảnh task ' + esc(s.stt) + '">' + ZOOM + '</button>';
+      if (n > 1) {
+        h += '<button type="button" class="chw-nav prev" data-act="prev" aria-label="Ảnh trước">‹</button>' +
+          '<button type="button" class="chw-nav next" data-act="next" aria-label="Ảnh sau">›</button>' +
+          '<span class="chw-count">' + (i + 1) + '/' + n + '</span>';
+      }
+      h += '</div>';
+      if (n > 1) {
+        h += '<div class="chw-thumbs" role="group" aria-label="Các ảnh của task ' + esc(s.stt) + '">' + ims.map(function (im, k) {
+          return '<button type="button" class="chw-th' + (k === i ? ' on' : '') + '" data-act="pic" data-k="' + k + '" aria-label="Ảnh ' + (k + 1) + '"' + (k === i ? ' aria-current="true"' : '') + '>' +
+            '<img src="' + esc(chwImgUrl(im)) + '" alt="" loading="lazy" decoding="async"></button>';
+        }).join('') + '</div>';
+      }
+      return h;
+    }
+    function body(r) {
+      if (!r.tasks.length) return '<div class="chw-empty">Phòng này chưa có task con Clear hot work trong Mini Schedule.</div>';
+      var ts = view(r);
+      if (!ts.length) return '<div class="chw-empty">Phòng này không có task thuộc Disc ' + esc(stt.disc) + '.</div>';
+      var s = current(r, ts);
+      return '<div class="chw-split"><div class="chw-left" data-room="' + esc(r.code) + '" data-stt="' + esc(s.stt) + '">' + stage(r, s) +
+        '<div class="chw-info ' + s.cls + '"><div class="chw-nm">' + esc(s.stt) + ' · ' + esc(s.name) + '</div>' +
+        '<div class="chw-row">' + chwDiscTag(s.disc) + '<span class="chw-qty">' + esc(chwQty(s.c)) + '</span><span class="chw-pc">' + fmtPct(s.pct) + '</span></div>' +
+        '<div class="chw-bar"><b style="width:' + (Math.max(0, Math.min(1, s.pct || 0)) * 100).toFixed(1) + '%"></b></div></div></div>' +
+        '<div class="chw-list">' + list(r, ts, s) + '</div></div>';
+    }
+    var box = sec.querySelector('.chw-rooms');
+    function draw() {
+      box.innerHTML = rooms.map(function (r) {
+        return '<details class="chw-room" data-room="' + esc(r.code) + '"' + (stt.open[r.code] ? ' open' : '') + '>' + head(r, view(r)) + body(r) + '</details>';
+      }).join('');
+    }
+    function roomOf(code) { return rooms.filter(function (r) { return r.code === code; })[0]; }
+    function taskOf(r, s) { return r.tasks.filter(function (t) { return t.stt === s; })[0]; }
+    function step(code, s, dlt) {
+      var r = roomOf(code), t = taskOf(r, s), n = imgsOf(r, t).length, k = code + '|' + s;
+      if (n < 2) return;
+      stt.idx[k] = ((stt.idx[k] || 0) + dlt + n) % n;
+      draw();
+    }
+
+    discBox.addEventListener('click', function (e) {
+      var b = e.target.closest('.chw-dchip'); if (!b) return;
+      stt.disc = b.getAttribute('data-d');
+      discBox.querySelectorAll('.chw-dchip').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      draw();
+    });
+    sec.querySelector('.chw-sort').addEventListener('change', function (e) { stt.sort = e.target.value; draw(); });
+    sec.querySelector('.chw-grp').addEventListener('change', function (e) { stt.group = e.target.checked; draw(); });
+    box.addEventListener('toggle', function (e) {
+      var dt = e.target; if (dt.classList && dt.classList.contains('chw-room')) stt.open[dt.getAttribute('data-room')] = dt.open;
+    }, true);
+    box.addEventListener('click', function (e) {
+      var t = e.target.closest('.chw-task');
+      if (t) { stt.sel[t.getAttribute('data-room')] = t.getAttribute('data-stt'); draw(); return; }
+      var left = e.target.closest('.chw-left'); if (!left) return;
+      var code = left.getAttribute('data-room'), s = left.getAttribute('data-stt'), b = e.target.closest('[data-act]');
+      var act = b ? b.getAttribute('data-act') : (e.target.closest('.chw-main') ? 'zoom' : null);
+      if (act === 'prev') step(code, s, -1);
+      else if (act === 'next') step(code, s, 1);
+      else if (act === 'pic') { stt.idx[code + '|' + s] = +b.getAttribute('data-k'); draw(); }
+      else if (act === 'zoom') { var r = roomOf(code); openLb(r, taskOf(r, s), stt.idx[code + '|' + s] || 0); }
+    });
+    // Vuốt ngang trên ảnh lớn (điện thoại)
+    var tx = null, ty = null;
+    box.addEventListener('touchstart', function (e) {
+      if (!e.target.closest('.chw-stage')) { tx = null; return; }
+      tx = e.touches[0].clientX; ty = e.touches[0].clientY;
+    }, { passive: true });
+    box.addEventListener('touchend', function (e) {
+      if (tx === null) return;
+      var st = e.target.closest('.chw-stage'), dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+      tx = null;
+      if (st && st.getAttribute('data-room') && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        step(st.getAttribute('data-room'), st.getAttribute('data-stt'), dx < 0 ? 1 : -1);
+      }
+    });
+    // Ảnh tải lỗi → "Chưa có ảnh" + cảnh báo Console
+    box.addEventListener('error', function (e) {
+      var im = e.target; if (!im || im.tagName !== 'IMG') return;
+      var u = im.getAttribute('src');
+      if (chwFailed[u]) return;
+      chwFailed[u] = true;
+      if (window.console) console.warn('Clear Hot Work: không tải được ảnh ' + u);
+      draw();
+    }, true);
+
+    // ---- Popup phóng to (chỉ các ảnh của 1 task) ----
+    var lb = null, lbPics = [], lbTask = null, lbLast = null, lbI = 0;
+    function lbEl() {
+      if (lb) return lb;
+      lb = document.createElement('div');
+      lb.className = 'chw-lb'; lb.setAttribute('role', 'dialog'); lb.setAttribute('aria-modal', 'true'); lb.setAttribute('aria-label', 'Xem ảnh');
+      lb.hidden = true;
+      lb.innerHTML = '<div class="chw-lb-top"><div class="chw-lb-t"></div><button type="button" class="chw-lb-x" aria-label="Đóng">✕</button></div>' +
+        '<div class="chw-lb-track"></div><div class="chw-lb-nav"><button type="button" class="chw-lb-p" aria-label="Ảnh trước">‹</button>' +
+        '<span class="chw-lb-n"></span><button type="button" class="chw-lb-f" aria-label="Ảnh sau">›</button></div>';
+      document.body.appendChild(lb);
+      var track = lb.querySelector('.chw-lb-track');
+      lb.querySelector('.chw-lb-x').addEventListener('click', closeLb);
+      lb.querySelector('.chw-lb-p').addEventListener('click', function () { lbGo(-1); });
+      lb.querySelector('.chw-lb-f').addEventListener('click', function () { lbGo(1); });
+      // Vuốt ngang trong popup
+      var sx = null, sy = null;
+      track.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+      track.addEventListener('touchend', function (e) {
+        if (sx === null) return;
+        var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) lbGo(dx < 0 ? 1 : -1);
+      });
+      return lb;
+    }
+    function lbShow() {
+      var t = lbTask, n = lbPics.length, many = n > 1, i = lbI;
+      lb.querySelector('.chw-lb-strip').style.transform = 'translateX(' + (-i * 100) + '%)';
+      lb.querySelector('.chw-lb-t').textContent = t.stt + ' – ' + t.name + ' – ' + t.disc + ' – ' + chwQty(t.c) + ' – ' + fmtPct(t.pct) +
+        (many ? ' – ảnh ' + (i + 1) + '/' + n : '');
+      lb.querySelector('.chw-lb-n').textContent = many ? (i + 1) + '/' + n : '';
+      lb.querySelector('.chw-lb-p').hidden = !many; lb.querySelector('.chw-lb-f').hidden = !many;
+      lb.querySelector('.chw-lb-p').disabled = i === 0; lb.querySelector('.chw-lb-f').disabled = i === n - 1;
+      // chỉ tải ảnh đang xem và 2 ảnh kề bên
+      [].forEach.call(lb.querySelectorAll('.chw-lb-slide img'), function (im, k) {
+        if (Math.abs(k - i) <= 1 && !im.getAttribute('src')) im.setAttribute('src', im.getAttribute('data-src'));
+      });
+    }
+    function lbGo(dlt) {
+      var i = Math.max(0, Math.min(lbPics.length - 1, lbI + dlt));
+      if (i === lbI) return;
+      lbI = i; lbShow();
+    }
+    function lbKey(e) {
+      if (!lb || lb.hidden) return;
+      if (e.key === 'Escape') closeLb();
+      else if (e.key === 'ArrowLeft') lbGo(-1);
+      else if (e.key === 'ArrowRight') lbGo(1);
+    }
+    function openLb(r, t, i) {
+      lbPics = imgsOf(r, t); if (!lbPics.length) return;
+      lbTask = t; lbLast = document.activeElement;
+      lbEl();
+      lb.querySelector('.chw-lb-track').innerHTML = '<div class="chw-lb-strip">' + lbPics.map(function (im, k) {
+        return '<div class="chw-lb-slide"><img data-src="' + esc(chwImgUrl(im)) + '" alt="Ảnh 3D task ' + esc(t.stt) + ' (' + (k + 1) + '/' + lbPics.length + ')"></div>';
+      }).join('') + '</div>';
+      lb.hidden = false;
+      document.documentElement.classList.add('chw-lock');
+      lbI = Math.max(0, Math.min(lbPics.length - 1, i || 0));
+      lbShow();
+      lb.querySelector('.chw-lb-x').focus();
+    }
+    function closeLb() {
+      if (!lb || lb.hidden) return;
+      lb.hidden = true; lb.querySelector('.chw-lb-track').innerHTML = '';
+      document.documentElement.classList.remove('chw-lock');
+      if (lbLast && lbLast.focus) try { lbLast.focus(); } catch (e) { /* bỏ qua */ }
+    }
+    document.addEventListener('keydown', lbKey);
+    cleanups.push(function () {
+      document.removeEventListener('keydown', lbKey);
+      document.documentElement.classList.remove('chw-lock');
+      if (lb && lb.parentNode) lb.parentNode.removeChild(lb);
+    });
+    draw();
+  }
+
   // ---------- Chính ----------
   function destroy() {
     charts.forEach(function (c) { try { c.destroy(); } catch (e) { /* bỏ qua */ } });
@@ -789,18 +1095,23 @@
     cleanups.forEach(function (f) { f(); });
     cleanups = [];
   }
-  function render(rootEl, data, history) {
+  /** images (không bắt buộc) = nội dung data/images.json – thiếu thì mục Clear Hot Work hiện "Chưa có ảnh". */
+  function render(rootEl, data, history, images) {
     destroy();
     if (!data || !data.meta) { rootEl.innerHTML = '<div class="load-error">Dữ liệu không hợp lệ.</div>'; return; }
     rootEl.innerHTML =
       renderHeader(data) + renderNav(data) + renderKpi(data) + renderMilestones(data) + renderAreas(data) +
-      renderCharts(data) + renderAttention(data) + renderIssues(data) + renderTable(data) + renderGantt(data) +
+      renderCharts(data) + renderAttention(data) + renderIssues(data) + renderTable(data) + renderGantt(data) + renderChw(data) +
       '<div class="foot">Số liệu từ sheet Mini Schedule · Plan_TH · Cai_Dat. Cut-off ' + fmtDate(data.meta.cutoff) + '.</div>';
     initCharts(data, history || []);
     initMilestones();
     initTable(data);
     initGantt(data);
+    initChw(data, images);
   }
 
-  root.EHouseRender = { render: render, destroy: destroy, fmtPct: fmtPct, fmtDev: fmtDev, fmtDate: fmtDate, fmtDateTime: fmtDateTime, esc: esc, badge: badge };
+  root.EHouseRender = {
+    render: render, destroy: destroy, fmtPct: fmtPct, fmtDev: fmtDev, fmtDate: fmtDate, fmtDateTime: fmtDateTime, esc: esc, badge: badge,
+    chw: { rooms: chwRooms, slug: chwSlug, norm: chwNorm, hash: chwHash, bySTT: bySTT }
+  };
 })(typeof window !== 'undefined' ? window : this);
