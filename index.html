@@ -28,7 +28,7 @@
     }).catch(function (e) { if (optional) return none; throw e; });
   }
   Promise.all([getJson('data/data.json'), getJson('data/history.json', true), getJson('data/images.json', true, {})])
-    .then(function (res) { EHouseRender.render(app, res[0], res[1], res[2]); })
+    .then(function (res) { EHouseRender.render(app, res[0], res[1], res[2], { nav: 'hash' }); })
     .catch(function (e) {
       app.innerHTML = '<div class="load-error">Không tải được số liệu. Vui lòng tải lại trang sau ít phút.<br><small>' +
         String(e && e.message || e).replace(/</g, '&lt;') + '</small></div>';
