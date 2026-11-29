@@ -298,11 +298,11 @@
         d.kpi.activityCount + ' activity cấp 1 · ' + d.milestones.length + ' mốc chính · cut-off <b>' + fmtDate(d.meta.cutoff) + '</b>' +
         (d.meta.preparedBy ? ' · người lập ' + esc(d.meta.preparedBy) : '') + '</div></div>';
     }
-    var warns = c.warnings.slice();
+    var warns = c.warnings.slice().map(esc).concat(chwDupWarnings(d), imgWarnings());
     if (cutoffBack()) warns.unshift('Ngày cut-off mới (' + fmtDate(d.meta.cutoff) + ') <b>sớm hơn</b> cut-off đang trên web (' + fmtDate(st.remote.meta.cutoff) + '). Có thể quên đổi ngày cut-off trong Cai_Dat.');
     if (warns.length) {
       h += '<div class="card adm-box warn"><h3 class="adm-h3">⚠ Cảnh báo (' + warns.length + ') – nên xem lại, vẫn đăng được</h3><ul>' +
-        warns.map(function (w) { return '<li>' + (w.indexOf('<b>') >= 0 ? w : esc(w)) + '</li>'; }).join('') + '</ul></div>';
+        warns.map(function (w) { return '<li>' + w + '</li>'; }).join('') + '</ul></div>';
     }
     // KPI web tính so với dòng TỔNG Plan_TH
     var k = c.kpi;
@@ -419,46 +419,92 @@
     });
   }
 
-  // ---------- Ảnh Clear hot work ----------
-  // Thư mục trên máy: <Hinh anh>/<tên phòng>/<STT>[_n].jpg|jpeg|png → GitHub: images/chw/<mã phòng>/<STT>[_n].jpg
-  // Danh sách ảnh: data/images.json = { "<mã phòng>": { "<STT>": [ { path, w, h, bytes, src } ] } }
+  // ---------- Ảnh Clear hot work + ảnh bìa ----------
+  // Thư mục trên máy: <Hinh anh>/<STT>[_n].jpg|jpeg|png (STT duy nhất toàn E-House: A1, B2…) và cover.jpg (ảnh bìa).
+  // CHỈ đọc file ở thư mục gốc – file trong thư mục con bị bỏ qua (có cảnh báo).
+  // GitHub: images/chw/<STT>[_n].jpg, images/cover.jpg
+  // data/images.json = { "cover": { path, w, h, bytes, src }, "chw": { "<STT>": [ { path, w, h, bytes, src } ] } }
   var CHW = R.chw;
   var IGNORE_RE = /^(thumbs\.db|desktop\.ini|\.ds_store)$|^~\$|^\./i;
-  var NAME_RE = /^(\d+(?:\.\d+)*)(?:_(\d+))?\.(jpe?g|png)$/i;
+  var NAME_RE = /^([A-Za-z0-9]+(?:\.\d+)*)(?:_(\d+))?\.(jpe?g|png)$/i;
+  var COVER_RE = /^cover\.(jpe?g|png)$/i, COVER_PATH = 'images/cover.jpg';
+  var COVER_MAX = 1600, COVER_KB = 400;
 
   function imgSchedule() { return st.data || (st.remote && st.remote.meta ? st.remote : null); }
   function kb(n) { return (n / 1024).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) + ' KB'; }
   function pathN(p) { var m = /_(\d+)\.jpg$/.exec(p || ''); return m ? +m[1] : 1; }
+  /** images.json (mọi dạng) → { cover, chw: { STT: [..] }, legacy: [ { key, path } ] } – legacy = ảnh theo cấu trúc cũ (thư mục phòng). */
+  function normImages(o) {
+    var out = { cover: null, chw: {}, legacy: [] };
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
+    if (o.cover && o.cover.path) out.cover = o.cover;
+    if (o.chw && typeof o.chw === 'object') Object.keys(o.chw).forEach(function (k) { if (Array.isArray(o.chw[k])) out.chw[k] = o.chw[k].filter(function (e) { return e && e.path; }); });
+    // "legacy" = đường dẫn ảnh cũ chưa gỡ khỏi GitHub (giữ lại để lần sau vẫn hiện ô "Gỡ khỏi web")
+    if (Array.isArray(o.legacy)) o.legacy.forEach(function (p) { if (typeof p === 'string') out.legacy.push({ key: '', path: p, legacy: true }); });
+    Object.keys(o).forEach(function (code) {
+      if (code === 'cover' || code === 'chw' || code === 'legacy' || !o[code] || typeof o[code] !== 'object') return;
+      Object.keys(o[code]).forEach(function (s) {
+        (Array.isArray(o[code][s]) ? o[code][s] : []).forEach(function (e) { if (e && e.path) out.legacy.push({ key: s, path: e.path, legacy: true }); });
+      });
+    });
+    return out;
+  }
   function loadRemoteImages() {
     var c = cfg(), p;
     if (cfgReady(c)) p = getFile(PATH_IMG).then(function (f) { return f ? parseJson(f.text, {}) : {}; });
     else p = window.fetch(PATH_IMG + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : {}; });
-    return p.then(function (o) { return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; }, function () { img.remoteErr = true; return {}; });
+    return p.then(normImages, function () { img.remoteErr = true; return normImages({}); });
   }
-  function findRemote(code, stt, path) {
-    var arr = ((img.remote || {})[code] || {})[stt] || [];
-    return arr.filter(function (e) { return e && e.path === path; })[0] || null;
+  function findRemote(it, base) {
+    var b = base || img.remote || normImages({});
+    if (it.kind === 'cover') return b.cover && b.cover.path === it.path ? b.cover : null;
+    return (b.chw[it.key] || []).filter(function (e) { return e && e.path === it.path; })[0] || null;
   }
-  /** Thu nhỏ trong trình duyệt: cạnh dài ≤ 1280 px, JPEG 0,8; > 300 KB thì giảm dần chất lượng (tối thiểu 0,6). */
-  function shrink(file) {
+  /** Task con Clear hot work theo STT (không phân biệt hoa/thường) → { STT_HOA: [ { room, task } ] } */
+  function chwTaskMap(data) {
+    var m = {};
+    CHW.rooms(data).forEach(function (r) {
+      r.tasks.forEach(function (t) { var k = String(t.stt).toUpperCase(); (m[k] = m[k] || []).push({ room: r, task: t }); });
+    });
+    return m;
+  }
+  /** Cảnh báo cho mục Kiểm tra: 2 task Clear hot work trùng STT. */
+  function chwDupWarnings(data) {
+    var m = chwTaskMap(data), out = [];
+    Object.keys(m).forEach(function (k) {
+      if (m[k].length > 1) out.push('Clear hot work: <b>' + esc(m[k][0].task.stt) + '</b> bị trùng STT ở ' + m[k].length + ' task (' +
+        m[k].map(function (x) { return esc(x.room.short + ' – ' + x.task.name); }).join('; ') + '). Ảnh ' + esc(m[k][0].task.stt) + '.jpg sẽ không đăng cho tới khi sửa STT.');
+    });
+    return out;
+  }
+  /**
+   * Thu nhỏ trong trình duyệt: cạnh dài ≤ max px (không phóng to), JPEG 0,8; > kbMax KB thì giảm dần chất lượng (tối thiểu 0,6).
+   * strict (ảnh bìa): ở 0,6 vẫn > kbMax thì thu nhỏ thêm 15 %/lần cho tới khi vừa.
+   */
+  function shrink(file, max, kbMax, strict) {
+    max = max || IMG_MAX; kbMax = kbMax || IMG_KB;
     return new Promise(function (resolve, reject) {
       var u = URL.createObjectURL(file), im = new Image();
       im.onload = function () {
-        var w0 = im.naturalWidth, h0 = im.naturalHeight, k = Math.min(1, IMG_MAX / Math.max(w0, h0));
-        var w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
-        var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-        var g = cv.getContext('2d');
-        g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);   // PNG trong suốt → nền trắng
-        g.imageSmoothingQuality = 'high';
-        g.drawImage(im, 0, 0, w, h);
+        var w0 = im.naturalWidth, h0 = im.naturalHeight;
         URL.revokeObjectURL(u);
-        (function enc(q) {
-          cv.toBlob(function (b) {
-            if (!b) { reject(new Error('Trình duyệt không nén được ảnh')); return; }
-            if (b.size > IMG_KB * 1024 && q - 0.05 >= IMG_QMIN - 1e-9) enc(Math.round((q - 0.05) * 100) / 100);
-            else resolve({ blob: b, w: w, h: h, q: q });
-          }, 'image/jpeg', q);
-        })(IMG_Q);
+        (function size(lim) {
+          var k = Math.min(1, lim / Math.max(w0, h0));
+          var w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+          var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+          var g = cv.getContext('2d');
+          g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);   // PNG trong suốt → nền trắng
+          g.imageSmoothingQuality = 'high';
+          g.drawImage(im, 0, 0, w, h);
+          (function enc(q) {
+            cv.toBlob(function (b) {
+              if (!b) { reject(new Error('Trình duyệt không nén được ảnh')); return; }
+              if (b.size > kbMax * 1024 && q - 0.05 >= IMG_QMIN - 1e-9) enc(Math.round((q - 0.05) * 100) / 100);
+              else if (strict && b.size > kbMax * 1024 && Math.max(w, h) > 480) size(Math.round(Math.max(w, h) * 0.85));
+              else resolve({ blob: b, w: w, h: h, q: q });
+            }, 'image/jpeg', q);
+          })(IMG_Q);
+        })(max);
       };
       im.onerror = function () { URL.revokeObjectURL(u); reject(new Error('Không mở được ảnh (file hỏng hoặc không phải ảnh)')); };
       im.src = u;
@@ -474,18 +520,18 @@
   }
   function classify() {
     img.items.forEach(function (it) {
-      var e = findRemote(it.code, it.stt, it.path);
+      var e = findRemote(it);
       it.state = !e ? 'new' : (e.src === it.src ? 'same' : 'changed');
     });
-    var local = {};
+    var local = {}, rm = img.remote || normImages({});
     img.items.forEach(function (it) { local[it.path] = true; });
     img.removed = [];
-    img.rooms.forEach(function (code) {
-      var byStt = (img.remote || {})[code] || {};
-      Object.keys(byStt).forEach(function (s) {
-        (byStt[s] || []).forEach(function (e) { if (e && e.path && !local[e.path]) img.removed.push({ code: code, stt: s, path: e.path }); });
-      });
+    // Chỉ còn 1 thư mục chung → mọi ảnh trên web không còn trong thư mục đều là ứng viên gỡ (mặc định không gỡ)
+    if (rm.cover && !local[rm.cover.path]) img.removed.push({ kind: 'cover', key: 'cover', path: rm.cover.path });
+    Object.keys(rm.chw).forEach(function (s) {
+      rm.chw[s].forEach(function (e) { if (!local[e.path]) img.removed.push({ kind: 'chw', key: s, path: e.path }); });
     });
+    rm.legacy.forEach(function (e) { if (!local[e.path]) img.removed.push({ kind: 'legacy', key: e.key, path: e.path }); });
   }
   function rmChecked() { return !!(img.removed.length && $('adm-img-rm').checked); }
   function imgPending() {
@@ -497,41 +543,50 @@
     if (withUrl && it.url) e.url = it.url;
     return e;
   }
-  /** Áp ảnh đã đăng / đã gỡ vào bản images.json. */
+  /** Áp ảnh đã đăng / đã gỡ vào images.json (base đã chuẩn hoá) → luôn ghi dạng mới { cover, chw } (bỏ cấu trúc cũ). */
   function applyImages(base, items, removed, withUrl) {
-    var out = JSON.parse(JSON.stringify(base || {}));
+    var b = base || normImages({}), cover = b.cover ? JSON.parse(JSON.stringify(b.cover)) : null, chw = JSON.parse(JSON.stringify(b.chw || {}));
     items.forEach(function (it) {
-      var room = out[it.code] = out[it.code] || {}, arr = room[it.stt] = room[it.stt] || [];
-      var e = it.state === 'same' ? (findRemote(it.code, it.stt, it.path) || entryOf(it)) : entryOf(it, withUrl);
+      var e = it.state === 'same' ? (findRemote(it, b) || entryOf(it)) : entryOf(it, withUrl);
+      if (it.kind === 'cover') { cover = e; return; }
+      var arr = chw[it.key] = chw[it.key] || [];
       var i = arr.map(function (x) { return x && x.path; }).indexOf(it.path);
       if (i >= 0) arr[i] = e; else arr.push(e);
     });
     removed.forEach(function (r) {
-      var arr = (out[r.code] || {})[r.stt];
-      if (arr) out[r.code][r.stt] = arr.filter(function (x) { return x && x.path !== r.path; });
+      if (r.kind === 'cover') { if (cover && cover.path === r.path) cover = null; return; }
+      if (chw[r.key]) chw[r.key] = chw[r.key].filter(function (x) { return x && x.path !== r.path; });
     });
-    Object.keys(out).forEach(function (code) {
-      Object.keys(out[code] || {}).forEach(function (s) {
-        var arr = out[code][s];
-        if (!Array.isArray(arr) || !arr.length) { delete out[code][s]; return; }
-        arr.sort(function (a, b) { return pathN(a.path) - pathN(b.path); });
-      });
-      if (!Object.keys(out[code] || {}).length) delete out[code];
+    var out = {};
+    if (cover) out.cover = cover;
+    out.chw = {};
+    Object.keys(chw).sort(CHW.sttCmp).forEach(function (s) {
+      var arr = chw[s];
+      if (!Array.isArray(arr) || !arr.length) return;
+      arr.sort(function (a, b2) { return pathN(a.path) - pathN(b2.path); });
+      out.chw[s] = arr;
     });
+    var gone = {};
+    removed.forEach(function (r) { gone[r.path] = true; });
+    var legacy = (b.legacy || []).map(function (e) { return e.path; }).filter(function (p) { return !gone[p]; });
+    if (legacy.length) out.legacy = legacy;
     return out;
   }
   /** images.json sau khi đăng (withUrl: kèm ảnh trên máy để xem trước). */
   function nextImages(withUrl) {
-    if (!img.ready) return img.remote || {};
+    if (!img.ready) {
+      var r = img.remote || normImages({});
+      return applyImages(r, [], [], false);
+    }
     return applyImages(img.remote, img.items.filter(function (it) { return it.state === 'same' || it.blob; }), rmChecked() ? img.removed : [], withUrl);
   }
 
-  /** list = [{ file, rel }] (rel = đường dẫn tương đối trong thư mục đã chọn). */
+  /** list = [{ file, rel }] (rel = đường dẫn tương đối trong thư mục đã chọn, vd "Hinh anh/A2.jpg"). */
   function loadImageFiles(list) {
     if (img.busy) return Promise.resolve();
     img.busy = true;
     img.items.forEach(function (it) { if (it.url) URL.revokeObjectURL(it.url); });
-    img.ready = false; img.items = []; img.errors = []; img.folders = []; img.rooms = []; img.removed = []; img.ignored = 0; img.remoteErr = false;
+    img.ready = false; img.items = []; img.errors = []; img.folders = []; img.removed = []; img.ignored = 0; img.remoteErr = false;
     $('adm-img-res').hidden = true; $('adm-img-rm').checked = false;
     msg('adm-img-pub-msg', '');
     msg('adm-img-msg', '<span class="adm-spin" aria-hidden="true"></span>Đang đọc thư mục ảnh và danh sách task…', 'info');
@@ -541,41 +596,45 @@
       if (!data) throw new Error('Chưa có danh sách task Clear hot work: chọn file Excel ở mục 2, hoặc nhập token ở mục 1 để đọc số đang trên web.');
       return loadRemoteImages().then(function (remote) { img.remote = remote; return data; });
     }).then(function (data) {
-      var rooms = CHW.rooms(data), seen = {}, folders = {};
+      var tasks = chwTaskMap(data), seen = {}, folders = {};
       (list || []).forEach(function (x) {
         var f = x.file, parts = String(x.rel || f.name).split('/').filter(Boolean), name = parts[parts.length - 1] || f.name;
         if (IGNORE_RE.test(name)) { img.ignored++; return; }
-        var folder = parts.length >= 2 ? parts[parts.length - 2] : '';
-        var fn = CHW.norm(folder);
-        var room = fn ? (rooms.filter(function (r) { return CHW.norm(r.short) === fn; })[0] ||
-          rooms.filter(function (r) { return CHW.norm(r.short).indexOf(fn) === 0; })[0]) : null;
-        if (!room) { (folders[folder || '(thư mục gốc)'] = folders[folder || '(thư mục gốc)'] || []).push(name); return; }
-        if (img.rooms.indexOf(room.code) < 0) img.rooms.push(room.code);
-        var err = function (why) { img.errors.push({ room: room.short, file: name, why: why }); };
+        // parts = [thư mục đã chọn, …, tên file]: > 2 phần = nằm trong thư mục con → bỏ qua
+        if (parts.length > 2) { var sub = parts.slice(1, -1).join('/'); (folders[sub] = folders[sub] || []).push(name); return; }
+        var err = function (why) { img.errors.push({ room: '—', file: name, why: why }); };
         if (!/\.(jpe?g|png)$/i.test(name)) { err('Không phải ảnh .jpg / .jpeg / .png'); return; }
-        var m = NAME_RE.exec(name);
-        if (!m) { err('Tên sai quy tắc – đặt tên theo STT, vd 7.2.jpg hoặc 7.2_2.jpg'); return; }
-        var stt = m[1], n = m[2] ? +m[2] : 1;
-        if (m[2] && n < 2) { err('Ảnh chính đặt tên ' + stt + '.jpg (không dùng _' + m[2] + '); ảnh thêm bắt đầu từ _2'); return; }
-        var task = room.tasks.filter(function (t) { return t.stt === stt; })[0];
-        if (!task) { err('STT ' + stt + ' không có trong task con Clear hot work của phòng này trong Mini Schedule'); return; }
-        var path = IMG_DIR + room.code + '/' + stt + (n > 1 ? '_' + n : '') + '.jpg';
-        if (seen[path]) { err('Trùng với ' + seen[path] + ' (cùng STT và số thứ tự ảnh)'); return; }
-        seen[path] = name;
-        img.items.push({ code: room.code, short: room.short, stt: stt, n: n, task: task.name, file: f, name: name, path: path,
-          src: name + '|' + f.size + '|' + (f.lastModified || 0) });
+        var it = { file: f, name: name, src: name + '|' + f.size + '|' + (f.lastModified || 0) };
+        if (COVER_RE.test(name)) {
+          it.kind = 'cover'; it.key = 'cover'; it.n = 1; it.stt = 'cover'; it.path = COVER_PATH; it.short = 'Ảnh bìa'; it.task = 'Ảnh bìa trang Tổng quan';
+        } else {
+          var m = NAME_RE.exec(name);
+          if (!m) { err('Tên sai quy tắc – đặt tên theo STT task con, vd A2.jpg hoặc A2_2.jpg; ảnh bìa đặt tên cover.jpg'); return; }
+          if (/^cover$/i.test(m[1])) { err('Ảnh bìa chỉ có 1 file, tên đúng là cover.jpg (không thêm _' + m[2] + ')'); return; }
+          var n = m[2] ? +m[2] : 1;
+          if (m[2] && n < 2) { err('Ảnh chính đặt tên ' + m[1] + '.jpg (không dùng _' + m[2] + '); ảnh thêm bắt đầu từ _2'); return; }
+          var hit = tasks[m[1].toUpperCase()];
+          if (!hit) { err('STT ' + m[1] + ' không thuộc task con Clear hot work nào trong Mini Schedule – không đăng'); return; }
+          if (hit.length > 1) { err('STT ' + m[1] + ' bị trùng ở ' + hit.length + ' task Clear hot work – sửa STT trong Mini Schedule'); return; }
+          var stt = hit[0].task.stt;   // dùng đúng STT trong Excel (hoa/thường)
+          it.kind = 'chw'; it.key = stt; it.stt = stt; it.n = n; it.short = hit[0].room.short; it.task = hit[0].task.name;
+          it.path = IMG_DIR + stt + (n > 1 ? '_' + n : '') + '.jpg';
+        }
+        if (seen[it.path]) { err('Trùng với ' + seen[it.path] + (it.kind === 'cover' ? ' (chỉ dùng 1 ảnh bìa)' : ' (cùng STT và số thứ tự ảnh)')); return; }
+        seen[it.path] = name;
+        img.items.push(it);
       });
       img.folders = Object.keys(folders).map(function (k) { return { name: k, files: folders[k] }; });
-      var order = rooms.map(function (r) { return r.code; });
-      img.items.sort(function (a, b) { return (order.indexOf(a.code) - order.indexOf(b.code)) || CHW.bySTT(a, b) || a.n - b.n; });
+      img.items.sort(function (a, b) { return ((a.kind === 'cover') - (b.kind === 'cover')) * -1 || CHW.sttCmp(a.stt, b.stt) || a.n - b.n; });
       classify();
       // Thu nhỏ ảnh mới / đã đổi
       var todo = img.items.filter(function (it) { return it.state !== 'same'; }), k = 0;
       return todo.reduce(function (p, it) {
         return p.then(function () {
           k++;
-          msg('adm-img-msg', '<span class="adm-spin" aria-hidden="true"></span>Đang thu nhỏ ảnh ' + k + '/' + todo.length + ': ' + esc(it.short + ' / ' + it.name), 'info');
-          return shrink(it.file).then(function (r) {
+          msg('adm-img-msg', '<span class="adm-spin" aria-hidden="true"></span>Đang thu nhỏ ảnh ' + k + '/' + todo.length + ': ' + esc(it.name), 'info');
+          var sh = it.kind === 'cover' ? shrink(it.file, COVER_MAX, COVER_KB, true) : shrink(it.file);
+          return sh.then(function (r) {
             it.blob = r.blob; it.w = r.w; it.h = r.h; it.bytes = r.blob.size; it.url = URL.createObjectURL(r.blob);
           }, function (e) {
             img.errors.push({ room: it.short, file: it.name, why: e.message || String(e) });
@@ -588,9 +647,10 @@
       img.ready = true; img.busy = false;
       var nOk = img.items.length;
       msg('adm-img-msg', 'Đã đọc thư mục: <b>' + nOk + '</b> ảnh hợp lệ' + (img.errors.length ? ', <b>' + img.errors.length + '</b> file lỗi' : '') +
-        (img.folders.length ? ', <b>' + img.folders.length + '</b> thư mục không khớp phòng' : '') + '. Xem bảng bên dưới.' +
+        (img.folders.length ? ', bỏ qua <b>' + img.folders.length + '</b> thư mục con' : '') + '. Xem bảng bên dưới.' +
         (img.remoteErr ? '<br><small>Không đọc được danh sách ảnh đang trên web → coi tất cả là ảnh mới.</small>' : ''), nOk ? 'ok' : 'warn');
       showImages();
+      if (st.data) $('adm-checks').innerHTML = checksHtml();
       refreshPreview();
     }).catch(function (e) {
       img.busy = false; img.ready = false;
@@ -599,19 +659,20 @@
   }
 
   var STATE_TXT = { 'new': 'Mới', changed: 'Đổi', same: 'Không đổi' };
+  function rmLabel(r) { return r.path.replace(/^images\//, '') + (r.kind === 'legacy' ? ' (cấu trúc cũ)' : ''); }
   function showImages() {
     var rows = [], map = {};
     img.items.forEach(function (it) {
-      var k = it.code + '|' + it.stt;
-      if (!map[k]) { map[k] = { short: it.short, stt: it.stt, task: it.task, list: [] }; rows.push(map[k]); }
+      var k = it.kind + '|' + it.key;
+      if (!map[k]) { map[k] = { short: it.short, stt: it.kind === 'cover' ? 'cover' : it.stt, task: it.task, list: [] }; rows.push(map[k]); }
       map[k].list.push(it);
     });
     var cnt = { 'new': 0, changed: 0, same: 0 }, bytes = 0;
     img.items.forEach(function (it) { cnt[it.state]++; if (it.state !== 'same') bytes += it.bytes || 0; });
     var h = '';
     if (img.folders.length) {
-      h += '<div class="adm-box warn adm-img-box"><b>⚠ Thư mục không khớp phòng nào trong Mini Schedule – không đăng:</b><ul>' +
-        img.folders.map(function (f) { return '<li><b>' + esc(f.name) + '</b> (' + f.files.length + ' file). Đổi tên thư mục cho giống tên phòng, vd "Electrical Room".</li>'; }).join('') + '</ul></div>';
+      h += '<div class="adm-box warn adm-img-box"><b>⚠ Bỏ qua thư mục con</b> (chỉ đọc ảnh nằm ngay trong thư mục đã chọn):<ul>' +
+        img.folders.map(function (f) { return '<li><b>' + esc(f.name) + '</b> (' + f.files.length + ' file). Chuyển ảnh ra thư mục <code>Hinh anh</code> nếu cần đăng.</li>'; }).join('') + '</ul></div>';
     }
     h += '<div class="tbl-scroll"><table class="mini-tbl adm-tbl adm-img-tbl"><thead><tr><th>Phòng</th><th>STT</th><th>Tên task</th><th>Số ảnh</th><th>Trạng thái</th></tr></thead><tbody>' +
       rows.map(function (r) {
@@ -624,20 +685,29 @@
           '</td><td>' + stTxt + '</td></tr>';
       }).join('') +
       img.errors.map(function (e) {
-        return '<tr class="adm-bad"><td>' + esc(e.room) + '</td><td>' + esc(e.file) + '</td><td>' + esc(e.why) + '</td><td class="num">—</td><td><span class="adm-ist err">Lỗi tên</span></td></tr>';
+        return '<tr class="adm-bad"><td>' + esc(e.room) + '</td><td>' + esc(e.file) + '</td><td>' + esc(e.why) + '</td><td class="num">—</td><td><span class="adm-ist err">Lỗi</span></td></tr>';
       }).join('') +
       (rows.length || img.errors.length ? '' : '<tr><td colspan="5" class="muted">Không có ảnh nào trong thư mục đã chọn.</td></tr>') +
       '</tbody></table></div>' +
       '<p class="adm-img-sum">Ảnh hợp lệ: <b>' + img.items.length + '</b> (Mới ' + cnt['new'] + ' · Đổi ' + cnt.changed + ' · Không đổi ' + cnt.same + ')' +
       ' · Lỗi: <b>' + img.errors.length + '</b> · Dung lượng sẽ đăng: <b>' + kb(bytes) + '</b>' +
+      (img.items.some(function (it) { return it.kind === 'cover'; }) ? '' : ' · <span class="muted">Chưa có ảnh bìa cover.jpg → trang Tổng quan dùng ảnh Clear hot work đầu tiên</span>') +
       (img.ignored ? ' <small class="muted">(bỏ qua ' + img.ignored + ' file hệ thống như Thumbs.db)</small>' : '') + '</p>';
     $('adm-img-table').innerHTML = h;
     var rmw = $('adm-img-rm-wrap');
     rmw.hidden = !img.removed.length;
     $('adm-img-rm-txt').innerHTML = 'Gỡ khỏi web <b>' + img.removed.length + '</b> ảnh không còn trong thư mục trên máy: ' +
-      img.removed.map(function (r) { return esc(r.path.replace(IMG_DIR, '')); }).join(', ') + ' <small class="muted">(mặc định: không gỡ)</small>';
+      img.removed.map(function (r) { return esc(rmLabel(r)); }).join(', ') + ' <small class="muted">(mặc định: không gỡ)</small>';
     $('adm-img-res').hidden = false;
     imgButton();
+  }
+  /** Cảnh báo ảnh cho mục Kiểm tra (khi đã chọn thư mục ảnh). */
+  function imgWarnings() {
+    if (!img.ready) return [];
+    var out = [], bad = img.errors.filter(function (e) { return /không thuộc/.test(e.why); }), name = img.errors.filter(function (e) { return /sai quy tắc|Ảnh bìa chỉ|Ảnh chính|Không phải ảnh/.test(e.why); });
+    if (bad.length) out.push('Ảnh có STT không thuộc task Clear hot work nào (không đăng): <b>' + bad.map(function (e) { return esc(e.file); }).join(', ') + '</b>');
+    if (name.length) out.push('Tên ảnh sai quy tắc (không đăng): <b>' + name.map(function (e) { return esc(e.file); }).join(', ') + '</b> – đặt tên theo STT (A2.jpg, A2_2.jpg) hoặc cover.jpg');
+    return out;
   }
   function imgButton() {
     var c = cfg(), n = imgPending();
@@ -670,9 +740,9 @@
     return checkRepo().then(function () {
       return todo.reduce(function (p, it) {
         return p.then(function () {
-          step('Đang đăng ảnh ' + (k + 1) + '/' + todo.length + ': ' + esc(it.short + ' / ' + it.name) + ' (' + kb(it.bytes) + ')');
+          step('Đang đăng ảnh ' + (k + 1) + '/' + todo.length + ': ' + esc(it.name) + ' (' + kb(it.bytes) + ')');
           return blobB64(it.blob).then(function (b64) {
-            return writeBinary(it.path, b64, 'Ảnh Clear hot work ' + it.short + ' ' + it.stt + (it.n > 1 ? '_' + it.n : '') + ' – ' + stamp);
+            return writeBinary(it.path, b64, (it.kind === 'cover' ? 'Ảnh bìa' : 'Ảnh Clear hot work ' + it.stt + (it.n > 1 ? '_' + it.n : '')) + ' – ' + stamp);
           }).then(function () { ok.push(it); }, function (e) { fails.push({ it: it, why: e && e.message || String(e) }); })
             .then(function () { prog.value = ++k; });
         });
@@ -680,9 +750,9 @@
     }).then(function () {
       return rm.reduce(function (p, r) {
         return p.then(function () {
-          step('Đang gỡ ảnh ' + esc(r.path.replace(IMG_DIR, '')) + '…');
-          return deleteFile(r.path, 'Gỡ ảnh Clear hot work ' + r.path.replace(IMG_DIR, '') + ' – ' + stamp)
-            .then(function () { rmOk.push(r); }, function (e) { fails.push({ it: { short: r.code, name: r.path.replace(IMG_DIR, '') }, why: e && e.message || String(e) }); })
+          step('Đang gỡ ảnh ' + esc(rmLabel(r)) + '…');
+          return deleteFile(r.path, 'Gỡ ảnh ' + r.path.replace(/^images\//, '') + ' – ' + stamp)
+            .then(function () { rmOk.push(r); }, function (e) { fails.push({ it: { name: rmLabel(r) }, why: e && e.message || String(e) }); })
             .then(function () { prog.value = ++k; });
         });
       }, Promise.resolve());
@@ -690,17 +760,14 @@
       if (!ok.length && !rmOk.length) return null;
       step('Đang ghi danh sách ảnh images.json…');
       return getFile(PATH_IMG).then(function (f) {
-        var base = f ? parseJson(f.text, {}) : {};
-        if (!base || typeof base !== 'object' || Array.isArray(base)) base = {};
-        var saved = img.remote; img.remote = base;   // applyImages tra ảnh "Không đổi" theo img.remote
+        var base = normImages(f ? parseJson(f.text, {}) : {});
         var next = applyImages(base, ok, rmOk, false);
-        img.remote = saved;
-        return writeFile(PATH_IMG, JSON.stringify(next, null, 2) + '\n', f ? f.sha : null, 'Cập nhật danh sách ảnh Clear hot work – ' + stamp)
+        return writeFile(PATH_IMG, JSON.stringify(next, null, 2) + '\n', f ? f.sha : null, 'Cập nhật danh sách ảnh – ' + stamp)
           .then(function () { return next; });
       });
     }).then(function (next) {
       prog.value = total;
-      if (next) img.remote = next;
+      if (next) img.remote = normImages(next);
       if (rmOk.length) $('adm-img-rm').checked = false;
       var nNew = ok.filter(function (it) { return it.state === 'new'; }).length, nChg = ok.length - nNew;
       classify();
@@ -713,8 +780,8 @@
         'Đã đăng ' + nNew + ' ảnh mới, ' + nChg + ' ảnh thay đổi, ' + same + ' ảnh không đổi, ' + w + ' lỗi' +
         (rmOk.length ? ', gỡ ' + rmOk.length + ' ảnh' : '') + '.' +
         (img.errors.length ? '<br>' + img.errors.length + ' file lỗi tên / STT (xem bảng) chưa được đăng.' : '') +
-        (fails.length ? '<ul>' + fails.map(function (f) { return '<li>' + esc(f.it.short + ' / ' + f.it.name) + ': ' + f.why + '</li>'; }).join('') + '</ul>Bấm <b>Đăng ảnh</b> lại để thử lại các ảnh lỗi.' : '') +
-        '<br>Khoảng 1–2 phút sau mở <a href="' + esc(url) + '#chw" target="_blank" rel="noopener">' + esc(url) + '#chw</a> để xem.', fails.length ? 'warn' : 'ok');
+        (fails.length ? '<ul>' + fails.map(function (f) { return '<li>' + esc(f.it.name) + ': ' + f.why + '</li>'; }).join('') + '</ul>Bấm <b>Đăng ảnh</b> lại để thử lại các ảnh lỗi.' : '') +
+        '<br>Khoảng 1–2 phút sau mở <a href="' + esc(url) + '#clear-hot-work" target="_blank" rel="noopener">' + esc(url) + '#clear-hot-work</a> để xem.', fails.length ? 'warn' : 'ok');
     }).catch(function (e) {
       img.busy = false; prog.hidden = true;
       classify(); showImages();
@@ -799,5 +866,6 @@
   init();
 
   // Dùng cho trang thử trên máy (tools/thu-admin.html, tools/thu-anh.html)
-  window.EHouseAdmin = { loadBuffer: loadBuffer, publish: publish, state: st, img: img, loadImageFiles: loadImageFiles, publishImages: publishImages };
+  window.EHouseAdmin = { loadBuffer: loadBuffer, publish: publish, state: st, img: img, loadImageFiles: loadImageFiles, publishImages: publishImages,
+    chwDupWarnings: chwDupWarnings, imgWarnings: imgWarnings };
 })();
