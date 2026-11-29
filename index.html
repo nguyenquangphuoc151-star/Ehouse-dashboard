@@ -20,14 +20,15 @@
 (function () {
   var app = document.getElementById('app');
   var t = Date.now();
-  function getJson(url, optional) {
+  function getJson(url, optional, empty) {
+    var none = empty === undefined ? [] : empty;
     return fetch(url + '?t=' + t, { cache: 'no-store' }).then(function (r) {
-      if (!r.ok) { if (optional) return []; throw new Error('Không tải được ' + url + ' (mã ' + r.status + ')'); }
+      if (!r.ok) { if (optional) return none; throw new Error('Không tải được ' + url + ' (mã ' + r.status + ')'); }
       return r.json();
-    }).catch(function (e) { if (optional) return []; throw e; });
+    }).catch(function (e) { if (optional) return none; throw e; });
   }
-  Promise.all([getJson('data/data.json'), getJson('data/history.json', true)])
-    .then(function (res) { EHouseRender.render(app, res[0], res[1]); })
+  Promise.all([getJson('data/data.json'), getJson('data/history.json', true), getJson('data/images.json', true, {})])
+    .then(function (res) { EHouseRender.render(app, res[0], res[1], res[2]); })
     .catch(function (e) {
       app.innerHTML = '<div class="load-error">Không tải được số liệu. Vui lòng tải lại trang sau ít phút.<br><small>' +
         String(e && e.message || e).replace(/</g, '&lt;') + '</small></div>';
