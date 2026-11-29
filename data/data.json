@@ -4,13 +4,13 @@
     "project": "CGF Topside E-House Schedule",
     "cutoff": "2026-11-27",
     "preparedBy": "Quang Phước",
-    "generatedAt": "2026-11-27T10:05:35.050Z"
+    "generatedAt": "2026-11-29T08:34:58.108Z"
   },
   "kpi": {
     "activityCount": 47,
-    "pct": 0.12823852945433492,
+    "pct": 0.13024316109422493,
     "plan": 0.1276595744680851,
-    "dev": 0.0005789549862498244,
+    "dev": 0.0025835866261398333,
     "counts": {
       "XONG": 6,
       "ĐÚNG KH": 1,
@@ -25,9 +25,9 @@
       "name": "Level 1 - Electrical Room",
       "short": "Electrical Room",
       "count": 15,
-      "pct": 0.4018140589569161,
+      "pct": 0.4080952380952381,
       "plan": 0.4,
-      "dev": 0.0018140589569160537,
+      "dev": 0.0080952380952381,
       "start": "2026-10-27",
       "end": "2027-03-06",
       "counts": {
@@ -106,8 +106,8 @@
       "date": "2026-12-28",
       "activityId": "INST-STK",
       "parentId": null,
-      "activityRow": 35,
-      "cell": "E35",
+      "activityRow": 39,
+      "cell": "E39",
       "area": "Level 2 - Instrument Room"
     },
     {
@@ -117,8 +117,8 @@
       "date": "2027-01-20",
       "activityId": "INST-CHW",
       "parentId": null,
-      "activityRow": 36,
-      "cell": "F36",
+      "activityRow": 40,
+      "cell": "F40",
       "area": "Level 2 - Instrument Room"
     },
     {
@@ -128,8 +128,8 @@
       "date": "2027-01-20",
       "activityId": "BATT-CHW",
       "parentId": null,
-      "activityRow": 61,
-      "cell": "F61",
+      "activityRow": 65,
+      "cell": "F65",
       "area": "Level 2 - Battery Room & Airlock"
     }
   ],
@@ -179,7 +179,7 @@
     {
       "date": "2026-11-27",
       "plan": 0.1276595744680851,
-      "pct": 0.12823852945433492,
+      "pct": 0.13024316109422493,
       "locked": null,
       "isCutoff": true
     },
@@ -378,8 +378,8 @@
       "disc": "All",
       "count": 6,
       "plan": 0.16666666666666666,
-      "pct": 0.17120181405895693,
-      "dev": 0.004535147392290273
+      "pct": 0.1869047619047619,
+      "dev": 0.02023809523809525
     },
     {
       "disc": "P&S",
@@ -593,56 +593,56 @@
       "qtyTotal": null,
       "qtyDone": null,
       "pctManual": null,
-      "pct": 0.027210884353741496,
+      "pct": 0.12142857142857144,
       "weight": null,
       "plan": 0,
-      "dev": 0.027210884353741496,
+      "dev": 0.12142857142857144,
       "status": "ĐÚNG KH",
       "check": "OK",
       "children": [
         {
           "row": 11,
-          "stt": "7.1",
+          "stt": "A1",
           "id": null,
           "parent": "ELEC-CHW",
           "level": 2,
           "area": "Level 1 - Electrical Room",
           "name": "Hàn cột, wall L1 to L2",
-          "disc": "All",
-          "duration": 18,
+          "disc": "STR",
+          "duration": 10,
           "start": "2026-11-27",
-          "end": "2026-12-15",
+          "end": "2026-12-07",
           "method": "Q'ty",
           "unit": "pcs",
           "qtyTotal": 21,
-          "qtyDone": 4,
+          "qtyDone": 15,
           "pctManual": null,
-          "pct": 0.19047619047619047,
-          "weight": 0.14285714285714285,
+          "pct": 0.7142857142857143,
+          "weight": 0.1,
           "plan": 0,
-          "dev": 0.19047619047619047,
+          "dev": 0.7142857142857143,
           "status": "ĐÚNG KH",
           "check": "OK"
         },
         {
           "row": 12,
-          "stt": "7.2",
+          "stt": "A2",
           "id": null,
           "parent": "ELEC-CHW",
           "level": 2,
           "area": "Level 1 - Electrical Room",
           "name": "Hàn cột, wall Deck Level 2",
-          "disc": "All",
+          "disc": "STR",
           "duration": 15,
-          "start": "2026-12-05",
-          "end": "2026-12-20",
+          "start": "2026-12-01",
+          "end": "2026-12-16",
           "method": "Q'ty",
           "unit": "pcs",
           "qtyTotal": 18,
           "qtyDone": null,
           "pctManual": null,
           "pct": 0,
-          "weight": 0.14285714285714285,
+          "weight": 0.1,
           "plan": 0,
           "dev": 0,
           "status": "CHƯA ĐẾN",
@@ -650,47 +650,47 @@
         },
         {
           "row": 13,
-          "stt": "7.3",
+          "stt": "A3",
           "id": null,
           "parent": "ELEC-CHW",
           "level": 2,
           "area": "Level 1 - Electrical Room",
           "name": "Ducting Penetration",
-          "disc": "All",
-          "duration": 20,
-          "start": "2026-11-20",
-          "end": "2026-12-10",
+          "disc": "HVAC",
+          "duration": 7,
+          "start": "2026-12-08",
+          "end": "2026-12-15",
           "method": "Q'ty",
           "unit": "pcs",
           "qtyTotal": 4,
           "qtyDone": null,
           "pctManual": null,
           "pct": 0,
-          "weight": 0.14285714285714285,
-          "plan": 0.35,
-          "dev": -0.35,
-          "status": "CHẬM",
+          "weight": 0.1,
+          "plan": 0,
+          "dev": 0,
+          "status": "CHƯA ĐẾN",
           "check": "OK"
         },
         {
           "row": 14,
-          "stt": "7.4",
+          "stt": "A4",
           "id": null,
           "parent": "ELEC-CHW",
           "level": 2,
           "area": "Level 1 - Electrical Room",
-          "name": "Hàn dầm H support HVAC",
-          "disc": "All",
-          "duration": 9,
-          "start": "2026-12-01",
-          "end": "2026-12-10",
+          "name": "Hàn dầm & support HVAC",
+          "disc": "HVAC",
+          "duration": 10,
+          "start": "2026-12-03",
+          "end": "2026-12-13",
           "method": "Q'ty",
-          "unit": "pcs",
-          "qtyTotal": 100,
+          "unit": "sets",
+          "qtyTotal": 6,
           "qtyDone": null,
           "pctManual": null,
           "pct": 0,
-          "weight": 0.14285714285714285,
+          "weight": 0.1,
           "plan": 0,
           "dev": 0,
           "status": "CHƯA ĐẾN",
@@ -698,39 +698,39 @@
         },
         {
           "row": 15,
-          "stt": "7.5",
+          "stt": "A5",
           "id": null,
           "parent": "ELEC-CHW",
           "level": 2,
           "area": "Level 1 - Electrical Room",
           "name": "Hàn Landing 91-0113-04 & 91-0113-06",
-          "disc": "All",
+          "disc": "STR",
           "duration": 9,
           "start": "2026-12-01",
           "end": "2026-12-10",
           "method": "Q'ty",
-          "unit": "pcs",
-          "qtyTotal": 20,
-          "qtyDone": null,
+          "unit": "sets",
+          "qtyTotal": 2,
+          "qtyDone": 1,
           "pctManual": null,
-          "pct": 0,
-          "weight": 0.14285714285714285,
+          "pct": 0.5,
+          "weight": 0.1,
           "plan": 0,
-          "dev": 0,
-          "status": "CHƯA ĐẾN",
+          "dev": 0.5,
+          "status": "ĐÚNG KH",
           "check": "OK"
         },
         {
           "row": 16,
-          "stt": "7.6",
+          "stt": "A6",
           "id": null,
           "parent": "ELEC-CHW",
           "level": 2,
           "area": "Level 1 - Electrical Room",
           "name": "Hàn support Wall panel Lv1 & Lv2",
-          "disc": "All",
-          "duration": 30,
-          "start": "2026-11-20",
+          "disc": "STR",
+          "duration": 10,
+          "start": "2026-12-10",
           "end": "2026-12-20",
           "method": "Q'ty",
           "unit": "pcs",
@@ -738,31 +738,103 @@
           "qtyDone": null,
           "pctManual": null,
           "pct": 0,
-          "weight": 0.14285714285714285,
-          "plan": 0.23333333333333334,
-          "dev": -0.23333333333333334,
-          "status": "CHẬM",
+          "weight": 0.1,
+          "plan": 0,
+          "dev": 0,
+          "status": "CHƯA ĐẾN",
           "check": "OK"
         },
         {
           "row": 17,
-          "stt": "7.7",
+          "stt": "A7",
           "id": null,
           "parent": "ELEC-CHW",
           "level": 2,
           "area": "Level 1 - Electrical Room",
           "name": "Hàn support Equipment Lv2",
-          "disc": "All",
+          "disc": "MEC",
           "duration": 9,
           "start": "2026-12-01",
           "end": "2026-12-10",
           "method": "Q'ty",
-          "unit": "pcs",
+          "unit": "sets",
           "qtyTotal": 100,
           "qtyDone": null,
           "pctManual": null,
           "pct": 0,
-          "weight": 0.14285714285714285,
+          "weight": 0.1,
+          "plan": 0,
+          "dev": 0,
+          "status": "CHƯA ĐẾN",
+          "check": "OK"
+        },
+        {
+          "row": 18,
+          "stt": "A8",
+          "id": null,
+          "parent": "ELEC-CHW",
+          "level": 2,
+          "area": "Level 1 - Electrical Room",
+          "name": "Hàn Ladder",
+          "disc": "STR",
+          "duration": 9,
+          "start": "2026-12-15",
+          "end": "2026-12-24",
+          "method": "Q'ty",
+          "unit": "sets",
+          "qtyTotal": 2,
+          "qtyDone": null,
+          "pctManual": null,
+          "pct": 0,
+          "weight": 0.1,
+          "plan": 0,
+          "dev": 0,
+          "status": "CHƯA ĐẾN",
+          "check": "OK"
+        },
+        {
+          "row": 19,
+          "stt": "A9",
+          "id": null,
+          "parent": "ELEC-CHW",
+          "level": 2,
+          "area": "Level 1 - Electrical Room",
+          "name": "Hàn handrail",
+          "disc": "STR",
+          "duration": 9,
+          "start": "2026-12-15",
+          "end": "2026-12-24",
+          "method": "Q'ty",
+          "unit": "sets",
+          "qtyTotal": 10,
+          "qtyDone": null,
+          "pctManual": null,
+          "pct": 0,
+          "weight": 0.1,
+          "plan": 0,
+          "dev": 0,
+          "status": "CHƯA ĐẾN",
+          "check": "OK"
+        },
+        {
+          "row": 20,
+          "stt": "A10",
+          "id": null,
+          "parent": "ELEC-CHW",
+          "level": 2,
+          "area": "Level 1 - Electrical Room",
+          "name": "Hàn cổ áo xuyên vách",
+          "disc": "PIP",
+          "duration": 9,
+          "start": "2026-12-15",
+          "end": "2026-12-24",
+          "method": "Q'ty",
+          "unit": "sets",
+          "qtyTotal": 5,
+          "qtyDone": null,
+          "pctManual": null,
+          "pct": 0,
+          "weight": 0.1,
           "plan": 0,
           "dev": 0,
           "status": "CHƯA ĐẾN",
@@ -771,7 +843,7 @@
       ]
     },
     {
-      "row": 21,
+      "row": 25,
       "stt": "8",
       "id": "ELEC-PAINT",
       "parent": null,
@@ -796,7 +868,7 @@
       "children": []
     },
     {
-      "row": 22,
+      "row": 26,
       "stt": "9",
       "id": "ELEC-INS",
       "parent": null,
@@ -821,7 +893,7 @@
       "children": []
     },
     {
-      "row": 23,
+      "row": 27,
       "stt": "10",
       "id": "ELEC-CT",
       "parent": null,
@@ -846,7 +918,7 @@
       "children": []
     },
     {
-      "row": 24,
+      "row": 28,
       "stt": "11",
       "id": "ELEC-HVAC",
       "parent": null,
@@ -871,7 +943,7 @@
       "children": []
     },
     {
-      "row": 25,
+      "row": 29,
       "stt": "12",
       "id": "ELEC-PIP",
       "parent": null,
@@ -896,7 +968,7 @@
       "children": []
     },
     {
-      "row": 26,
+      "row": 30,
       "stt": "14",
       "id": "ELEC-PNL",
       "parent": null,
@@ -921,7 +993,7 @@
       "children": []
     },
     {
-      "row": 27,
+      "row": 31,
       "stt": "13",
       "id": "ELEC-SCAF",
       "parent": null,
@@ -946,7 +1018,7 @@
       "children": []
     },
     {
-      "row": 28,
+      "row": 32,
       "stt": "15",
       "id": "ELEC-EQ",
       "parent": null,
@@ -971,7 +1043,7 @@
       "children": []
     },
     {
-      "row": 30,
+      "row": 34,
       "stt": "1",
       "id": "INST-COL",
       "parent": null,
@@ -996,7 +1068,7 @@
       "children": []
     },
     {
-      "row": 31,
+      "row": 35,
       "stt": "2",
       "id": "INST-WALL",
       "parent": null,
@@ -1021,7 +1093,7 @@
       "children": []
     },
     {
-      "row": 32,
+      "row": 36,
       "stt": "3",
       "id": "INST-SUP",
       "parent": null,
@@ -1046,7 +1118,7 @@
       "children": []
     },
     {
-      "row": 33,
+      "row": 37,
       "stt": "4",
       "id": "INST-PNT-ROOF",
       "parent": null,
@@ -1071,7 +1143,7 @@
       "children": []
     },
     {
-      "row": 34,
+      "row": 38,
       "stt": "6",
       "id": "INST-SCF-UP",
       "parent": null,
@@ -1096,7 +1168,7 @@
       "children": []
     },
     {
-      "row": 35,
+      "row": 39,
       "stt": "5",
       "id": "INST-STK",
       "parent": null,
@@ -1121,7 +1193,7 @@
       "children": []
     },
     {
-      "row": 36,
+      "row": 40,
       "stt": "7",
       "id": "INST-CHW",
       "parent": null,
@@ -1146,7 +1218,7 @@
       "children": []
     },
     {
-      "row": 45,
+      "row": 49,
       "stt": "8",
       "id": "INST-PAINT",
       "parent": null,
@@ -1171,7 +1243,7 @@
       "children": []
     },
     {
-      "row": 46,
+      "row": 50,
       "stt": "9",
       "id": "INST-INS",
       "parent": null,
@@ -1196,7 +1268,7 @@
       "children": []
     },
     {
-      "row": 47,
+      "row": 51,
       "stt": "10",
       "id": "INST-CT",
       "parent": null,
@@ -1221,7 +1293,7 @@
       "children": []
     },
     {
-      "row": 48,
+      "row": 52,
       "stt": "11",
       "id": "INST-HVAC",
       "parent": null,
@@ -1246,7 +1318,7 @@
       "children": []
     },
     {
-      "row": 49,
+      "row": 53,
       "stt": "12",
       "id": "INST-PIP",
       "parent": null,
@@ -1271,7 +1343,7 @@
       "children": []
     },
     {
-      "row": 50,
+      "row": 54,
       "stt": "13",
       "id": "INST-SCAF",
       "parent": null,
@@ -1296,7 +1368,7 @@
       "children": []
     },
     {
-      "row": 51,
+      "row": 55,
       "stt": "14",
       "id": "INST-UND",
       "parent": null,
@@ -1321,7 +1393,7 @@
       "children": []
     },
     {
-      "row": 52,
+      "row": 56,
       "stt": "15",
       "id": "INST-PNL",
       "parent": null,
@@ -1346,7 +1418,7 @@
       "children": []
     },
     {
-      "row": 53,
+      "row": 57,
       "stt": "16",
       "id": "INST-EQ",
       "parent": null,
@@ -1371,7 +1443,7 @@
       "children": []
     },
     {
-      "row": 55,
+      "row": 59,
       "stt": "1",
       "id": "BATT-COL",
       "parent": null,
@@ -1396,7 +1468,7 @@
       "children": []
     },
     {
-      "row": 56,
+      "row": 60,
       "stt": "2",
       "id": "BATT-WALL",
       "parent": null,
@@ -1421,7 +1493,7 @@
       "children": []
     },
     {
-      "row": 57,
+      "row": 61,
       "stt": "3",
       "id": "BATT-SUP",
       "parent": null,
@@ -1446,7 +1518,7 @@
       "children": []
     },
     {
-      "row": 58,
+      "row": 62,
       "stt": "4",
       "id": "BATT-PNT-ROOF",
       "parent": null,
@@ -1471,7 +1543,7 @@
       "children": []
     },
     {
-      "row": 59,
+      "row": 63,
       "stt": "5",
       "id": "BATT-SCF-UP",
       "parent": null,
@@ -1496,7 +1568,7 @@
       "children": []
     },
     {
-      "row": 60,
+      "row": 64,
       "stt": "6",
       "id": "BATT-STK",
       "parent": null,
@@ -1521,7 +1593,7 @@
       "children": []
     },
     {
-      "row": 61,
+      "row": 65,
       "stt": "7",
       "id": "BATT-CHW",
       "parent": null,
@@ -1546,7 +1618,7 @@
       "children": []
     },
     {
-      "row": 70,
+      "row": 74,
       "stt": "8",
       "id": "BATT-PAINT",
       "parent": null,
@@ -1571,7 +1643,7 @@
       "children": []
     },
     {
-      "row": 71,
+      "row": 75,
       "stt": "9",
       "id": "BATT-INS",
       "parent": null,
@@ -1596,7 +1668,7 @@
       "children": []
     },
     {
-      "row": 72,
+      "row": 76,
       "stt": "10",
       "id": "BATT-CT",
       "parent": null,
@@ -1621,7 +1693,7 @@
       "children": []
     },
     {
-      "row": 73,
+      "row": 77,
       "stt": "11",
       "id": "BATT-HVAC",
       "parent": null,
@@ -1646,7 +1718,7 @@
       "children": []
     },
     {
-      "row": 74,
+      "row": 78,
       "stt": "12",
       "id": "BATT-PIP",
       "parent": null,
@@ -1671,7 +1743,7 @@
       "children": []
     },
     {
-      "row": 75,
+      "row": 79,
       "stt": "13",
       "id": "BATT-SCAF",
       "parent": null,
@@ -1696,7 +1768,7 @@
       "children": []
     },
     {
-      "row": 76,
+      "row": 80,
       "stt": "15",
       "id": "BATT-UND",
       "parent": null,
@@ -1721,7 +1793,7 @@
       "children": []
     },
     {
-      "row": 77,
+      "row": 81,
       "stt": "14",
       "id": "BATT-PNL",
       "parent": null,
@@ -1746,7 +1818,7 @@
       "children": []
     },
     {
-      "row": 78,
+      "row": 82,
       "stt": "16",
       "id": "BATT-EQ",
       "parent": null,
