@@ -12,9 +12,12 @@
   var esc = R.esc, fmtPct = R.fmtPct, fmtDev = R.fmtDev, fmtDate = R.fmtDate;
   var API = 'https://api.github.com';
   var LS = { owner: 'ehouse.gh.owner', repo: 'ehouse.gh.repo', branch: 'ehouse.gh.branch', token: 'ehouse.gh.token' };
-  var PATH_DATA = 'data/data.json', PATH_HIST = 'data/history.json';
+  var PATH_DATA = 'data/data.json', PATH_HIST = 'data/history.json', PATH_IMG = 'data/images.json', IMG_DIR = 'images/chw/';
+  var IMG_MAX = 1280, IMG_Q = 0.8, IMG_QMIN = 0.6, IMG_KB = 300;
 
   var st = { data: null, checks: null, fileName: '', remote: null, remoteHist: [], remoteFrom: '', busy: false };
+  // Ảnh Clear hot work: remote = data/images.json trên web; items = ảnh hợp lệ trong thư mục đã chọn; errors = file lỗi tên…
+  var img = { remote: null, items: [], errors: [], folders: [], rooms: [], removed: [], busy: false, ready: false };
 
   function $(id) { return document.getElementById(id); }
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
@@ -93,10 +96,41 @@
       return { sha: res.json.sha, text: text };
     });
   }
-  function putFile(path, text, sha, message) {
-    var body = { message: message, content: b64encode(text), branch: cfg().branch };
+  function putFile(path, text, sha, message, isB64) {
+    var body = { message: message, content: isB64 ? text : b64encode(text), branch: cfg().branch };
     if (sha) body.sha = sha;
     return gh('PUT', repoPath() + '/contents/' + path, body);
+  }
+  /** sha của file trong repo (null nếu chưa có). */
+  function getSha(path) {
+    return gh('GET', repoPath() + '/contents/' + path + '?ref=' + encodeURIComponent(cfg().branch)).then(function (res) {
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(ghError(res, 'đọc ' + path));
+      return res.json.sha;
+    });
+  }
+  /** Ghi file nhị phân (ảnh, nội dung base64): đọc sha hiện có rồi PUT; sha lệch thì đọc lại và thử thêm 1 lần. */
+  function writeBinary(path, b64, message) {
+    return getSha(path).then(function (sha) {
+      return putFile(path, b64, sha, message, true).then(function (res) {
+        if (res.ok) return res;
+        if (res.status === 409 || res.status === 422) {
+          return getSha(path).then(function (s2) {
+            return putFile(path, b64, s2, message, true).then(function (r2) { if (!r2.ok) throw new Error(ghError(r2, 'ghi ' + path)); return r2; });
+          });
+        }
+        throw new Error(ghError(res, 'ghi ' + path));
+      });
+    });
+  }
+  function deleteFile(path, message) {
+    return getSha(path).then(function (sha) {
+      if (!sha) return null;   // đã không còn trên GitHub
+      return gh('DELETE', repoPath() + '/contents/' + path, { message: message, sha: sha, branch: cfg().branch }).then(function (res) {
+        if (!res.ok && res.status !== 404) throw new Error(ghError(res, 'gỡ ' + path));
+        return res;
+      });
+    });
   }
   /** Ghi file; nếu sha cũ không còn đúng (409/422) thì đọc sha mới và thử lại 1 lần. */
   function writeFile(path, text, sha, message) {
@@ -316,9 +350,27 @@
       (cfgReady(c) ? ' → repo <b>' + esc(c.owner + '/' + c.repo) + '</b> (' + esc(c.branch) + ')' : '');
     var btn = $('adm-publish');
     btn.disabled = !!bl.length || !cfgReady(c) || st.busy;
-    msg('adm-pub-msg', bl.length ? 'Sửa các lỗi ở mục 3 rồi nạp lại file.' : (!cfgReady(c) ? 'Nhập owner, repo, token ở mục 1 rồi bấm <b>Lưu &amp; kiểm tra kết nối</b>.' : ''), bl.length ? 'err' : (!cfgReady(c) ? 'warn' : ''));
+    var np = imgPending();
+    msg('adm-pub-msg', bl.length ? 'Sửa các lỗi ở mục 4 rồi nạp lại file.' : (!cfgReady(c) ? 'Nhập owner, repo, token ở mục 1 rồi bấm <b>Lưu &amp; kiểm tra kết nối</b>.' :
+      (np ? 'Bấm <b>Đăng lên</b> sẽ đăng số liệu và luôn ' + np + ' ảnh Clear hot work ở mục 3.' : '')), bl.length ? 'err' : (!cfgReady(c) ? 'warn' : (np ? 'info' : '')));
     ['adm-sec-check', 'adm-sec-pub', 'adm-sec-prev'].forEach(function (id) { $(id).hidden = false; });
-    R.render($('adm-preview'), st.data, upsertHist(st.remoteHist, newHistEntry(st.data)));
+    R.render($('adm-preview'), st.data, upsertHist(st.remoteHist, newHistEntry(st.data)), nextImages(true));
+  }
+  /** Xem trước: có Excel → bản mới; chỉ có ảnh → số đang trên web + ảnh mới. */
+  function refreshPreview() {
+    if (st.data) {
+      // Không gọi showAll: giữ nguyên thông báo "Đã đăng thành công" ở mục 5
+      var pm = $('adm-pub-msg');
+      if (!/\b(ok|err)\b/.test(pm.className) && !st.busy && cfgReady(cfg()) && !blockers().length) {
+        var np = imgPending();
+        msg('adm-pub-msg', np ? 'Bấm <b>Đăng lên</b> sẽ đăng số liệu và luôn ' + np + ' ảnh Clear hot work ở mục 3.' : '', np ? 'info' : '');
+      }
+      R.render($('adm-preview'), st.data, upsertHist(st.remoteHist, newHistEntry(st.data)), nextImages(true));
+      return;
+    }
+    if (!st.remote || !st.remote.meta) return;
+    $('adm-sec-prev').hidden = false;
+    R.render($('adm-preview'), st.remote, st.remoteHist, nextImages(true));
   }
 
   // ---------- Đăng lên ----------
@@ -327,7 +379,9 @@
     var c = cfg();
     if (!cfgReady(c)) { msg('adm-pub-msg', 'Nhập owner, repo, token ở mục 1 trước.', 'err'); return; }
     var warn = cutoffBack() ? '\n\n⚠ Ngày cut-off mới SỚM HƠN số đang trên web!' : '';
-    if (!window.confirm('Đăng số liệu cut-off ' + fmtDate(st.data.meta.cutoff) + ' lên ' + c.owner + '/' + c.repo + '?' + warn)) return;
+    var np = imgPending();
+    if (!window.confirm('Đăng số liệu cut-off ' + fmtDate(st.data.meta.cutoff) + (np ? ' và ' + np + ' ảnh Clear hot work' : '') +
+      ' lên ' + c.owner + '/' + c.repo + '?' + warn)) return;
 
     st.busy = true; $('adm-publish').disabled = true;
     var now = new Date();
@@ -356,10 +410,316 @@
       showAll();
       $('adm-publish').disabled = true;
       msg('adm-pub-msg', '<b>✓ Đã đăng thành công</b> lúc ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + '. ' +
-        'Khoảng 1–2 phút sau mở <a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + '</a> (bấm Ctrl+F5) để xem số mới.', 'ok');
+        'Khoảng 1–2 phút sau mở <a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + '</a> (bấm Ctrl+F5) để xem số mới.' +
+        (np ? '<br>Tiếp theo: đăng ảnh Clear hot work – xem tiến trình ở mục 3.' : ''), 'ok');
+      if (np) return publishImages(true);
     }).catch(function (e) {
       st.busy = false; $('adm-publish').disabled = false;
       msg('adm-pub-msg', '<b>Chưa đăng được.</b> ' + (e && e.message || esc(e)), 'err');
+    });
+  }
+
+  // ---------- Ảnh Clear hot work ----------
+  // Thư mục trên máy: <Hinh anh>/<tên phòng>/<STT>[_n].jpg|jpeg|png → GitHub: images/chw/<mã phòng>/<STT>[_n].jpg
+  // Danh sách ảnh: data/images.json = { "<mã phòng>": { "<STT>": [ { path, w, h, bytes, src } ] } }
+  var CHW = R.chw;
+  var IGNORE_RE = /^(thumbs\.db|desktop\.ini|\.ds_store)$|^~\$|^\./i;
+  var NAME_RE = /^(\d+(?:\.\d+)*)(?:_(\d+))?\.(jpe?g|png)$/i;
+
+  function imgSchedule() { return st.data || (st.remote && st.remote.meta ? st.remote : null); }
+  function kb(n) { return (n / 1024).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) + ' KB'; }
+  function pathN(p) { var m = /_(\d+)\.jpg$/.exec(p || ''); return m ? +m[1] : 1; }
+  function loadRemoteImages() {
+    var c = cfg(), p;
+    if (cfgReady(c)) p = getFile(PATH_IMG).then(function (f) { return f ? parseJson(f.text, {}) : {}; });
+    else p = window.fetch(PATH_IMG + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : {}; });
+    return p.then(function (o) { return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; }, function () { img.remoteErr = true; return {}; });
+  }
+  function findRemote(code, stt, path) {
+    var arr = ((img.remote || {})[code] || {})[stt] || [];
+    return arr.filter(function (e) { return e && e.path === path; })[0] || null;
+  }
+  /** Thu nhỏ trong trình duyệt: cạnh dài ≤ 1280 px, JPEG 0,8; > 300 KB thì giảm dần chất lượng (tối thiểu 0,6). */
+  function shrink(file) {
+    return new Promise(function (resolve, reject) {
+      var u = URL.createObjectURL(file), im = new Image();
+      im.onload = function () {
+        var w0 = im.naturalWidth, h0 = im.naturalHeight, k = Math.min(1, IMG_MAX / Math.max(w0, h0));
+        var w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+        var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        var g = cv.getContext('2d');
+        g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);   // PNG trong suốt → nền trắng
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(im, 0, 0, w, h);
+        URL.revokeObjectURL(u);
+        (function enc(q) {
+          cv.toBlob(function (b) {
+            if (!b) { reject(new Error('Trình duyệt không nén được ảnh')); return; }
+            if (b.size > IMG_KB * 1024 && q - 0.05 >= IMG_QMIN - 1e-9) enc(Math.round((q - 0.05) * 100) / 100);
+            else resolve({ blob: b, w: w, h: h, q: q });
+          }, 'image/jpeg', q);
+        })(IMG_Q);
+      };
+      im.onerror = function () { URL.revokeObjectURL(u); reject(new Error('Không mở được ảnh (file hỏng hoặc không phải ảnh)')); };
+      im.src = u;
+    });
+  }
+  function blobB64(blob) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result).split(',')[1] || ''); };
+      r.onerror = function () { reject(new Error('Không đọc được ảnh đã nén')); };
+      r.readAsDataURL(blob);
+    });
+  }
+  function classify() {
+    img.items.forEach(function (it) {
+      var e = findRemote(it.code, it.stt, it.path);
+      it.state = !e ? 'new' : (e.src === it.src ? 'same' : 'changed');
+    });
+    var local = {};
+    img.items.forEach(function (it) { local[it.path] = true; });
+    img.removed = [];
+    img.rooms.forEach(function (code) {
+      var byStt = (img.remote || {})[code] || {};
+      Object.keys(byStt).forEach(function (s) {
+        (byStt[s] || []).forEach(function (e) { if (e && e.path && !local[e.path]) img.removed.push({ code: code, stt: s, path: e.path }); });
+      });
+    });
+  }
+  function rmChecked() { return !!(img.removed.length && $('adm-img-rm').checked); }
+  function imgPending() {
+    if (!img.ready) return 0;
+    return img.items.filter(function (it) { return it.state !== 'same' && it.blob; }).length + (rmChecked() ? img.removed.length : 0);
+  }
+  function entryOf(it, withUrl) {
+    var e = { path: it.path, w: it.w, h: it.h, bytes: it.bytes, src: it.src };
+    if (withUrl && it.url) e.url = it.url;
+    return e;
+  }
+  /** Áp ảnh đã đăng / đã gỡ vào bản images.json. */
+  function applyImages(base, items, removed, withUrl) {
+    var out = JSON.parse(JSON.stringify(base || {}));
+    items.forEach(function (it) {
+      var room = out[it.code] = out[it.code] || {}, arr = room[it.stt] = room[it.stt] || [];
+      var e = it.state === 'same' ? (findRemote(it.code, it.stt, it.path) || entryOf(it)) : entryOf(it, withUrl);
+      var i = arr.map(function (x) { return x && x.path; }).indexOf(it.path);
+      if (i >= 0) arr[i] = e; else arr.push(e);
+    });
+    removed.forEach(function (r) {
+      var arr = (out[r.code] || {})[r.stt];
+      if (arr) out[r.code][r.stt] = arr.filter(function (x) { return x && x.path !== r.path; });
+    });
+    Object.keys(out).forEach(function (code) {
+      Object.keys(out[code] || {}).forEach(function (s) {
+        var arr = out[code][s];
+        if (!Array.isArray(arr) || !arr.length) { delete out[code][s]; return; }
+        arr.sort(function (a, b) { return pathN(a.path) - pathN(b.path); });
+      });
+      if (!Object.keys(out[code] || {}).length) delete out[code];
+    });
+    return out;
+  }
+  /** images.json sau khi đăng (withUrl: kèm ảnh trên máy để xem trước). */
+  function nextImages(withUrl) {
+    if (!img.ready) return img.remote || {};
+    return applyImages(img.remote, img.items.filter(function (it) { return it.state === 'same' || it.blob; }), rmChecked() ? img.removed : [], withUrl);
+  }
+
+  /** list = [{ file, rel }] (rel = đường dẫn tương đối trong thư mục đã chọn). */
+  function loadImageFiles(list) {
+    if (img.busy) return Promise.resolve();
+    img.busy = true;
+    img.items.forEach(function (it) { if (it.url) URL.revokeObjectURL(it.url); });
+    img.ready = false; img.items = []; img.errors = []; img.folders = []; img.rooms = []; img.removed = []; img.ignored = 0; img.remoteErr = false;
+    $('adm-img-res').hidden = true; $('adm-img-rm').checked = false;
+    msg('adm-img-pub-msg', '');
+    msg('adm-img-msg', '<span class="adm-spin" aria-hidden="true"></span>Đang đọc thư mục ảnh và danh sách task…', 'info');
+    var need = imgSchedule() ? Promise.resolve() : loadRemote();
+    return need.then(function () {
+      var data = imgSchedule();
+      if (!data) throw new Error('Chưa có danh sách task Clear hot work: chọn file Excel ở mục 2, hoặc nhập token ở mục 1 để đọc số đang trên web.');
+      return loadRemoteImages().then(function (remote) { img.remote = remote; return data; });
+    }).then(function (data) {
+      var rooms = CHW.rooms(data), seen = {}, folders = {};
+      (list || []).forEach(function (x) {
+        var f = x.file, parts = String(x.rel || f.name).split('/').filter(Boolean), name = parts[parts.length - 1] || f.name;
+        if (IGNORE_RE.test(name)) { img.ignored++; return; }
+        var folder = parts.length >= 2 ? parts[parts.length - 2] : '';
+        var fn = CHW.norm(folder);
+        var room = fn ? (rooms.filter(function (r) { return CHW.norm(r.short) === fn; })[0] ||
+          rooms.filter(function (r) { return CHW.norm(r.short).indexOf(fn) === 0; })[0]) : null;
+        if (!room) { (folders[folder || '(thư mục gốc)'] = folders[folder || '(thư mục gốc)'] || []).push(name); return; }
+        if (img.rooms.indexOf(room.code) < 0) img.rooms.push(room.code);
+        var err = function (why) { img.errors.push({ room: room.short, file: name, why: why }); };
+        if (!/\.(jpe?g|png)$/i.test(name)) { err('Không phải ảnh .jpg / .jpeg / .png'); return; }
+        var m = NAME_RE.exec(name);
+        if (!m) { err('Tên sai quy tắc – đặt tên theo STT, vd 7.2.jpg hoặc 7.2_2.jpg'); return; }
+        var stt = m[1], n = m[2] ? +m[2] : 1;
+        if (m[2] && n < 2) { err('Ảnh chính đặt tên ' + stt + '.jpg (không dùng _' + m[2] + '); ảnh thêm bắt đầu từ _2'); return; }
+        var task = room.tasks.filter(function (t) { return t.stt === stt; })[0];
+        if (!task) { err('STT ' + stt + ' không có trong task con Clear hot work của phòng này trong Mini Schedule'); return; }
+        var path = IMG_DIR + room.code + '/' + stt + (n > 1 ? '_' + n : '') + '.jpg';
+        if (seen[path]) { err('Trùng với ' + seen[path] + ' (cùng STT và số thứ tự ảnh)'); return; }
+        seen[path] = name;
+        img.items.push({ code: room.code, short: room.short, stt: stt, n: n, task: task.name, file: f, name: name, path: path,
+          src: name + '|' + f.size + '|' + (f.lastModified || 0) });
+      });
+      img.folders = Object.keys(folders).map(function (k) { return { name: k, files: folders[k] }; });
+      var order = rooms.map(function (r) { return r.code; });
+      img.items.sort(function (a, b) { return (order.indexOf(a.code) - order.indexOf(b.code)) || CHW.bySTT(a, b) || a.n - b.n; });
+      classify();
+      // Thu nhỏ ảnh mới / đã đổi
+      var todo = img.items.filter(function (it) { return it.state !== 'same'; }), k = 0;
+      return todo.reduce(function (p, it) {
+        return p.then(function () {
+          k++;
+          msg('adm-img-msg', '<span class="adm-spin" aria-hidden="true"></span>Đang thu nhỏ ảnh ' + k + '/' + todo.length + ': ' + esc(it.short + ' / ' + it.name), 'info');
+          return shrink(it.file).then(function (r) {
+            it.blob = r.blob; it.w = r.w; it.h = r.h; it.bytes = r.blob.size; it.url = URL.createObjectURL(r.blob);
+          }, function (e) {
+            img.errors.push({ room: it.short, file: it.name, why: e.message || String(e) });
+            it.bad = true;
+          });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      img.items = img.items.filter(function (it) { return !it.bad; });
+      img.ready = true; img.busy = false;
+      var nOk = img.items.length;
+      msg('adm-img-msg', 'Đã đọc thư mục: <b>' + nOk + '</b> ảnh hợp lệ' + (img.errors.length ? ', <b>' + img.errors.length + '</b> file lỗi' : '') +
+        (img.folders.length ? ', <b>' + img.folders.length + '</b> thư mục không khớp phòng' : '') + '. Xem bảng bên dưới.' +
+        (img.remoteErr ? '<br><small>Không đọc được danh sách ảnh đang trên web → coi tất cả là ảnh mới.</small>' : ''), nOk ? 'ok' : 'warn');
+      showImages();
+      refreshPreview();
+    }).catch(function (e) {
+      img.busy = false; img.ready = false;
+      msg('adm-img-msg', '<b>Chưa đọc được ảnh.</b> ' + (e && e.message ? e.message : esc(e)), 'err');
+    });
+  }
+
+  var STATE_TXT = { 'new': 'Mới', changed: 'Đổi', same: 'Không đổi' };
+  function showImages() {
+    var rows = [], map = {};
+    img.items.forEach(function (it) {
+      var k = it.code + '|' + it.stt;
+      if (!map[k]) { map[k] = { short: it.short, stt: it.stt, task: it.task, list: [] }; rows.push(map[k]); }
+      map[k].list.push(it);
+    });
+    var cnt = { 'new': 0, changed: 0, same: 0 }, bytes = 0;
+    img.items.forEach(function (it) { cnt[it.state]++; if (it.state !== 'same') bytes += it.bytes || 0; });
+    var h = '';
+    if (img.folders.length) {
+      h += '<div class="adm-box warn adm-img-box"><b>⚠ Thư mục không khớp phòng nào trong Mini Schedule – không đăng:</b><ul>' +
+        img.folders.map(function (f) { return '<li><b>' + esc(f.name) + '</b> (' + f.files.length + ' file). Đổi tên thư mục cho giống tên phòng, vd "Electrical Room".</li>'; }).join('') + '</ul></div>';
+    }
+    h += '<div class="tbl-scroll"><table class="mini-tbl adm-tbl adm-img-tbl"><thead><tr><th>Phòng</th><th>STT</th><th>Tên task</th><th>Số ảnh</th><th>Trạng thái</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        var c = { 'new': 0, changed: 0, same: 0 };
+        r.list.forEach(function (it) { c[it.state]++; });
+        var stTxt = ['new', 'changed', 'same'].filter(function (s) { return c[s]; }).map(function (s) {
+          return '<span class="adm-ist ' + s + '">' + STATE_TXT[s] + (r.list.length > 1 ? ' ' + c[s] : '') + '</span>';
+        }).join(' ');
+        return '<tr><td>' + esc(r.short) + '</td><td class="num"><b>' + esc(r.stt) + '</b></td><td>' + esc(r.task) + '</td><td class="num">' + r.list.length +
+          '</td><td>' + stTxt + '</td></tr>';
+      }).join('') +
+      img.errors.map(function (e) {
+        return '<tr class="adm-bad"><td>' + esc(e.room) + '</td><td>' + esc(e.file) + '</td><td>' + esc(e.why) + '</td><td class="num">—</td><td><span class="adm-ist err">Lỗi tên</span></td></tr>';
+      }).join('') +
+      (rows.length || img.errors.length ? '' : '<tr><td colspan="5" class="muted">Không có ảnh nào trong thư mục đã chọn.</td></tr>') +
+      '</tbody></table></div>' +
+      '<p class="adm-img-sum">Ảnh hợp lệ: <b>' + img.items.length + '</b> (Mới ' + cnt['new'] + ' · Đổi ' + cnt.changed + ' · Không đổi ' + cnt.same + ')' +
+      ' · Lỗi: <b>' + img.errors.length + '</b> · Dung lượng sẽ đăng: <b>' + kb(bytes) + '</b>' +
+      (img.ignored ? ' <small class="muted">(bỏ qua ' + img.ignored + ' file hệ thống như Thumbs.db)</small>' : '') + '</p>';
+    $('adm-img-table').innerHTML = h;
+    var rmw = $('adm-img-rm-wrap');
+    rmw.hidden = !img.removed.length;
+    $('adm-img-rm-txt').innerHTML = 'Gỡ khỏi web <b>' + img.removed.length + '</b> ảnh không còn trong thư mục trên máy: ' +
+      img.removed.map(function (r) { return esc(r.path.replace(IMG_DIR, '')); }).join(', ') + ' <small class="muted">(mặc định: không gỡ)</small>';
+    $('adm-img-res').hidden = false;
+    imgButton();
+  }
+  function imgButton() {
+    var c = cfg(), n = imgPending();
+    $('adm-img-publish').disabled = img.busy || st.busy || !n || !cfgReady(c);
+    $('adm-img-publish').textContent = n ? 'Đăng ' + n + ' ảnh' : 'Đăng ảnh';
+    if (img.busy) return;
+    if (!cfgReady(c)) msg('adm-img-pub-msg', 'Nhập owner, repo, token ở mục 1 rồi bấm <b>Lưu &amp; kiểm tra kết nối</b> để đăng ảnh.', 'warn');
+    else if (!n && img.ready && !/ok|err/.test($('adm-img-pub-msg').className)) msg('adm-img-pub-msg', 'Không có ảnh mới hoặc thay đổi – không cần đăng.', '');
+    else if (/warn/.test($('adm-img-pub-msg').className)) msg('adm-img-pub-msg', '');
+  }
+
+  /** Đăng từng ảnh (lỗi ảnh nào báo ảnh đó, đăng tiếp ảnh khác) → gỡ ảnh (nếu chọn) → ghi data/images.json. */
+  function publishImages(skipConfirm) {
+    if (img.busy || !img.ready) return Promise.resolve();
+    var c = cfg();
+    if (!cfgReady(c)) { msg('adm-img-pub-msg', 'Nhập owner, repo, token ở mục 1 trước.', 'err'); return Promise.resolve(); }
+    var todo = img.items.filter(function (it) { return it.state !== 'same' && it.blob; });
+    var rm = rmChecked() ? img.removed.slice() : [];
+    var same = img.items.filter(function (it) { return it.state === 'same'; }).length;
+    if (!todo.length && !rm.length) { msg('adm-img-pub-msg', 'Không có ảnh mới hoặc thay đổi – không cần đăng.', ''); return Promise.resolve(); }
+    if (!skipConfirm && !window.confirm('Đăng ' + todo.length + ' ảnh' + (rm.length ? ' và gỡ ' + rm.length + ' ảnh' : '') + ' lên ' + c.owner + '/' + c.repo + '?')) return Promise.resolve();
+
+    img.busy = true; imgButton();
+    var prog = $('adm-img-prog'), total = todo.length + rm.length + 1, k = 0;
+    prog.hidden = false; prog.max = total; prog.value = 0;
+    var ok = [], fails = [], rmOk = [];
+    var step = function (t) { msg('adm-img-pub-msg', '<span class="adm-spin" aria-hidden="true"></span>' + t, 'info'); };
+    var tm = new Date(), stamp = pad(tm.getHours()) + ':' + pad(tm.getMinutes());
+    step('Đang kiểm tra repo…');
+    return checkRepo().then(function () {
+      return todo.reduce(function (p, it) {
+        return p.then(function () {
+          step('Đang đăng ảnh ' + (k + 1) + '/' + todo.length + ': ' + esc(it.short + ' / ' + it.name) + ' (' + kb(it.bytes) + ')');
+          return blobB64(it.blob).then(function (b64) {
+            return writeBinary(it.path, b64, 'Ảnh Clear hot work ' + it.short + ' ' + it.stt + (it.n > 1 ? '_' + it.n : '') + ' – ' + stamp);
+          }).then(function () { ok.push(it); }, function (e) { fails.push({ it: it, why: e && e.message || String(e) }); })
+            .then(function () { prog.value = ++k; });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      return rm.reduce(function (p, r) {
+        return p.then(function () {
+          step('Đang gỡ ảnh ' + esc(r.path.replace(IMG_DIR, '')) + '…');
+          return deleteFile(r.path, 'Gỡ ảnh Clear hot work ' + r.path.replace(IMG_DIR, '') + ' – ' + stamp)
+            .then(function () { rmOk.push(r); }, function (e) { fails.push({ it: { short: r.code, name: r.path.replace(IMG_DIR, '') }, why: e && e.message || String(e) }); })
+            .then(function () { prog.value = ++k; });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      if (!ok.length && !rmOk.length) return null;
+      step('Đang ghi danh sách ảnh images.json…');
+      return getFile(PATH_IMG).then(function (f) {
+        var base = f ? parseJson(f.text, {}) : {};
+        if (!base || typeof base !== 'object' || Array.isArray(base)) base = {};
+        var saved = img.remote; img.remote = base;   // applyImages tra ảnh "Không đổi" theo img.remote
+        var next = applyImages(base, ok, rmOk, false);
+        img.remote = saved;
+        return writeFile(PATH_IMG, JSON.stringify(next, null, 2) + '\n', f ? f.sha : null, 'Cập nhật danh sách ảnh Clear hot work – ' + stamp)
+          .then(function () { return next; });
+      });
+    }).then(function (next) {
+      prog.value = total;
+      if (next) img.remote = next;
+      if (rmOk.length) $('adm-img-rm').checked = false;
+      var nNew = ok.filter(function (it) { return it.state === 'new'; }).length, nChg = ok.length - nNew;
+      classify();
+      img.busy = false;
+      showImages();
+      refreshPreview();
+      var w = fails.length + img.errors.length;
+      var url = siteUrl(c);
+      msg('adm-img-pub-msg', (fails.length ? '<b>⚠ Đăng xong, có lỗi.</b> ' : '<b>✓ Đăng ảnh xong.</b> ') +
+        'Đã đăng ' + nNew + ' ảnh mới, ' + nChg + ' ảnh thay đổi, ' + same + ' ảnh không đổi, ' + w + ' lỗi' +
+        (rmOk.length ? ', gỡ ' + rmOk.length + ' ảnh' : '') + '.' +
+        (img.errors.length ? '<br>' + img.errors.length + ' file lỗi tên / STT (xem bảng) chưa được đăng.' : '') +
+        (fails.length ? '<ul>' + fails.map(function (f) { return '<li>' + esc(f.it.short + ' / ' + f.it.name) + ': ' + f.why + '</li>'; }).join('') + '</ul>Bấm <b>Đăng ảnh</b> lại để thử lại các ảnh lỗi.' : '') +
+        '<br>Khoảng 1–2 phút sau mở <a href="' + esc(url) + '#chw" target="_blank" rel="noopener">' + esc(url) + '#chw</a> để xem.', fails.length ? 'warn' : 'ok');
+    }).catch(function (e) {
+      img.busy = false; prog.hidden = true;
+      classify(); showImages();
+      msg('adm-img-pub-msg', '<b>Chưa đăng xong ảnh.</b> ' + (e && e.message || esc(e)) +
+        (ok.length ? '<br>' + ok.length + ' ảnh đã lên GitHub nhưng chưa ghi được danh sách images.json – bấm <b>Đăng ảnh</b> lại.' : ''), 'err');
     });
   }
 
@@ -379,7 +739,12 @@
             (ok ? '' : ' <br>Lưu ý: trình duyệt không cho lưu – lần sau phải nhập lại token.'), 'ok');
         });
       }).catch(function (e) { msg('adm-conn-msg', e && e.message || esc(e), 'err'); })
-        .then(function () { if (st.data) return loadRemote().then(showAll); });
+        .then(function () { if (st.data) return loadRemote().then(showAll); })
+        .then(function () {
+          // Đã chọn ảnh trước khi nhập token → đọc lại images.json trên GitHub để so ảnh mới / đổi
+          if (!img.ready || img.busy) return;
+          return loadRemoteImages().then(function (r) { img.remote = r; classify(); showImages(); refreshPreview(); });
+        });
     });
     $('adm-clear').addEventListener('click', function () {
       lsSet(LS.token, ''); $('adm-token').value = ''; connState();
@@ -387,15 +752,52 @@
       if (st.data) showAll();
     });
     $('adm-token').addEventListener('input', connState);
+    // Ô mật khẩu không cho copy → nút Hiện/Ẩn và nút Copy
+    $('adm-show').addEventListener('click', function () {
+      var inp = $('adm-token'), show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      this.textContent = show ? 'Ẩn token' : 'Hiện token';
+      this.setAttribute('aria-pressed', show ? 'true' : 'false');
+    });
+    $('adm-copy').addEventListener('click', function () {
+      var tok = $('adm-token').value.trim();
+      if (!tok) { msg('adm-conn-msg', 'Ô Token đang trống – chưa có gì để copy.', 'warn'); return; }
+      var ok = function () { msg('adm-conn-msg', '✓ Đã copy token. Dán vào nơi lưu an toàn (không gửi qua Zalo/email).', 'ok'); };
+      var fallback = function () {
+        var inp = $('adm-token'), old = inp.type;
+        inp.type = 'text'; inp.select();
+        var done = false; try { done = document.execCommand('copy'); } catch (e) { /* bỏ qua */ }
+        inp.type = old; inp.setSelectionRange(0, 0);
+        if (done) ok(); else msg('adm-conn-msg', 'Trình duyệt không cho copy tự động. Bấm <b>Hiện token</b> rồi bôi đen và Ctrl+C.', 'warn');
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(tok).then(ok, fallback);
+      else fallback();
+    });
     $('adm-file').addEventListener('change', function (e) { loadFile(e.target.files[0]); e.target.value = ''; });
     $('adm-publish').addEventListener('click', publish);
     var drop = $('adm-drop');
     ['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
     ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
     drop.addEventListener('drop', function (e) { loadFile(e.dataTransfer.files[0]); });
+
+    // Ảnh Clear hot work
+    $('adm-img-dir').addEventListener('change', function (e) {
+      var files = [].slice.call(e.target.files || []).map(function (f) { return { file: f, rel: f.webkitRelativePath || f.name }; });
+      e.target.value = '';
+      if (files.length) loadImageFiles(files);
+    });
+    $('adm-img-publish').addEventListener('click', function () { publishImages(false); });
+    $('adm-img-rm').addEventListener('change', function () { imgButton(); refreshPreview(); });
+    var idrop = $('adm-img-drop');
+    ['dragover', 'drop'].forEach(function (t) {
+      idrop.addEventListener(t, function (e) {
+        e.preventDefault();
+        if (t === 'drop') msg('adm-img-msg', 'Kéo thả thư mục chưa hỗ trợ – bấm vào khung <b>Chọn thư mục ảnh</b> rồi chọn thư mục <b>Hinh anh</b>.', 'warn');
+      });
+    });
   }
   init();
 
-  // Dùng cho trang thử trên máy (tools/thu-admin.html)
-  window.EHouseAdmin = { loadBuffer: loadBuffer, publish: publish, state: st };
+  // Dùng cho trang thử trên máy (tools/thu-admin.html, tools/thu-anh.html)
+  window.EHouseAdmin = { loadBuffer: loadBuffer, publish: publish, state: st, img: img, loadImageFiles: loadImageFiles, publishImages: publishImages };
 })();
